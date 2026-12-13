@@ -3,7 +3,7 @@
 import { useApp, useLookups } from './context'
 import { sb, q, fetchAll } from './lib/supabase'
 import { toISO } from './lib/format'
-import { CASH_SOURCES, STOCK_TYPES, ASSET_TYPES } from './lib/constants'
+import { CASH_SOURCES, STOCK_TYPES } from './lib/constants'
 import { date, errs, findBy, norm, num, txt } from './lib/importer'
 import type { Checked, ImportDef, Row } from './lib/importer'
 
@@ -11,7 +11,7 @@ const pick = (map: Record<string, string>, v: any) => map[norm(v)]
 const dupCheck = () => { const seen = new Set<string>(); return (k: string) => { if (seen.has(k)) return true; seen.add(k); return false } }
 
 export function useImports() {
-  const { projectId, project, isAdmin, allProjects } = useApp()
+  const { projectId, project, isAdmin } = useApp()
   const lk = useLookups()
   const { units, crews, reasons, expenseCats, warehouses, items, workItems } = lk
 
@@ -21,10 +21,10 @@ export function useImports() {
 
   // ---------- Vật tư, CCDC, tài sản ----------
   const items_: ImportDef = {
-    title: 'Nhập danh mục vật tư, CCDC, tài sản từ Excel', file: 'mau-nhap-vat-tu.xlsx',
+    title: 'Nhập danh mục vật tư từ Excel', file: 'mau-nhap-vat-tu.xlsx',
     headers: ['Mã*', 'Tên*', 'Loại*', 'Phân loại', 'ĐVT*', 'Quy cách', 'Ghi chú'],
-    sample: [['DA-GRA-30', 'Đá granite đỏ Ruby 30mm', 'Vật tư', 'VT chính', 'm²', '600x600', ''], ['KEO-OP', 'Keo dán đá', 'Vật tư', 'VT phụ', 'kg', '', ''], ['MAY-CAT', 'Máy cắt đá cầm tay', 'CCDC', '', 'cái', '', '']],
-    notes: ['Loại: Vật tư / CCDC / Tài sản. Phân loại (bắt buộc với Vật tư): VT chính / VT phụ.', 'ĐVT ghi mã hoặc tên đơn vị đã có ở Danh mục khác → Đơn vị tính (m², md, tấm, kg, bao, cái...).', 'Mã đã có trong danh mục sẽ được báo lại và bỏ qua, không ghi đè.'],
+    sample: [['DA-GRA-30', 'Đá granite đỏ Ruby 30mm', 'Vật tư', 'VT chính', 'm²', '600x600', ''], ['KEO-OP', 'Keo dán đá', 'Vật tư', 'VT phụ', 'kg', '', '']],
+    notes: ['Loại: Vật tư. Phân loại: VT chính / VT phụ. CCDC, tài sản nhập ở Tài sản & CCDC → Sổ (nút Nhập từ Excel).', 'ĐVT ghi mã hoặc tên đơn vị đã có ở Danh mục khác → Đơn vị tính (m², md, tấm, kg, bao, cái...).', 'Mã đã có trong danh mục sẽ được báo lại và bỏ qua, không ghi đè.'],
     check: async (rows) => {
       const dup = dupCheck()
       return rows.map((r) => {
@@ -33,7 +33,7 @@ export function useImports() {
         const u = findBy(units, r['ĐVT'])
         const label = `${code} – ${txt(r['Tên'])} (${txt(r['Loại'])}, ${txt(r['ĐVT'])})`
         if (code && items.some((i) => norm(i.code) === norm(code))) return { n: r.__n, label, skip: 'Mã đã có trong danh mục, bỏ qua' }
-        const err = errs(!code && 'Thiếu mã', code && dup(norm(code)) && 'Mã trùng trong file', !txt(r['Tên']) && 'Thiếu tên', !kind && 'Loại phải là Vật tư / CCDC / Tài sản',
+        const err = errs(!code && 'Thiếu mã', code && dup(norm(code)) && 'Mã trùng trong file', !txt(r['Tên']) && 'Thiếu tên', !kind && 'Loại phải là Vật tư', kind && kind !== 'VT' && 'CCDC, tài sản nhập ở Sổ tài sản & CCDC',
           kind === 'VT' && !cat && 'Vật tư phải ghi Phân loại: VT chính / VT phụ', !u && `Chưa có đơn vị "${txt(r['ĐVT'])}"`)
         return { n: r.__n, label, err, data: { code, name: txt(r['Tên']), kind, category: kind === 'VT' ? cat : null, unit_id: u?.id, spec: txt(r['Quy cách']) || null, note: txt(r['Ghi chú']) || null } }
       })
@@ -207,65 +207,41 @@ export function useImports() {
     },
   }
 
-  // ---------- Phiếu CCDC & tài sản ----------
-  const assetTypeMap: Record<string, string> = {}
-  Object.entries(ASSET_TYPES).forEach(([k, t]) => { assetTypeMap[norm(k)] = k; assetTypeMap[norm(t.label)] = k })
-  Object.assign(assetTypeMap, { nhan: 'NHAN', 'nhan ve': 'NHAN', giao: 'GIAO', 'thu hoi': 'THU_HOI', 'dieu chuyen': 'DIEU_CHUYEN', 'bao hong': 'HONG_MAT', 'bao mat': 'HONG_MAT', 'hong mat': 'HONG_MAT', 'bao hong mat': 'HONG_MAT' })
-  const condMap: Record<string, string> = { tot: 'TOT', hong: 'HONG', mat: 'MAT' }
+  // ---------- Thẻ tài sản & CCDC (Sổ, v2.4) ----------
   const assets_: ImportDef = {
-    title: `Nhập phiếu CCDC & tài sản từ Excel – dự án ${project?.code ?? ''}`, file: 'mau-nhap-phieu-ccdc.xlsx',
-    headers: ['Số phiếu tạm*', 'Loại phiếu*', 'Ngày*', 'Nguồn (phiếu nhận)', 'Người / tổ đội nhận (phiếu giao)', 'Mã dự án đến (điều chuyển)', 'Người vận chuyển', 'Người chịu trách nhiệm', 'Diễn giải',
-      'Mã thẻ hoặc serial', 'Mã vật tư (thẻ mới)', 'Số lượng', 'Giá trị', 'Tình trạng', 'Ghi chú'],
+    title: `Nhập thẻ tài sản, CCDC vào Sổ từ Excel – dự án ${project?.code ?? ''}`, file: 'mau-nhap-tai-san-ccdc.xlsx',
+    headers: ['Loại*', 'Tên gọi*', 'ĐVT*', 'Số lượng*', 'Nhóm', 'Nhãn hiệu / Model', 'Số serial', 'Đơn giá', 'Nguyên giá', 'Ngày ghi tăng', 'Chứng từ gốc',
+      'Nhà cung cấp', 'Ngày bắt đầu sử dụng', 'Thời gian phân bổ (tháng)', 'Vị trí cụ thể', 'Ghi chú'],
     sample: [
-      ['1', 'Nhận về dự án', '01/12/2026', 'Mua mới', '', '', '', '', '', 'MC-01', 'MAY-CAT', 1, 4500000, '', 'Serial MC-01'],
-      ['2', 'Giao sử dụng', '02/12/2026', '', 'Tổ đội anh Hùng', '', '', '', '', 'MC-01', '', '', '', '', ''],
-      ['3', 'Thu hồi', '09/12/2026', '', '', '', '', '', '', 'MC-01', '', '', '', 'Tốt', ''],
-      ['4', 'Báo hỏng / mất', '10/12/2026', '', '', '', '', 'Anh Hùng', '', 'MC-01', '', '', '', 'Hỏng', 'Hỏng motor'],
+      ['CCDC', 'Máy cắt đá cầm tay MAKITA', 'cái', 4, 'Dụng cụ cầm tay', 'Makita 4100NH3', '', 2350000, '', '05/12/2026', 'HĐ 0001234', 'Cty TB Á Châu', '05/12/2026', 12, 'Kho dự án', ''],
+      ['TSCĐ', 'Xe nâng 3 tấn', 'chiếc', 1, 'Phương tiện vận tải', '', 'SK-778', '', 420000000, '02/06/2026', '', '', '02/06/2026', 60, '', ''],
     ],
-    notes: ['Loại phiếu: Nhận về dự án / Giao sử dụng / Thu hồi / Báo hỏng / mất / Điều chuyển đi.',
-      'Phiếu nhận (mua mới): mỗi dòng là một thẻ mới, ghi Mã vật tư (loại CCDC / Tài sản), "Mã thẻ hoặc serial" ghi số serial, Giá trị. Nhận thẻ đang trên đường từ dự án khác: ghi mã thẻ, bỏ trống Mã vật tư.',
-      'Các phiếu khác: "Mã thẻ hoặc serial" phải khớp thẻ đang ở dự án. Tình trạng: Tốt / Hỏng (thu hồi), Hỏng / Mất (báo hỏng / mất).',
-      'Điều chuyển: Mã dự án đến ghi mã dự án, hoặc "Tổng kho". Phiếu được lưu Nháp, ảnh đính kèm sau.'],
-    check: async (rows) => {
-      const assets = projectId ? await fetchAll(() => sb.from('assets').select('id, code, serial, item_id, project_id, transit_to_project_id, status').or(`project_id.eq.${projectId},transit_to_project_id.eq.${projectId}`)) : []
-      const head = new Map<string, Row>(); rows.forEach((r) => { const k = txt(r['Số phiếu tạm']); if (k && !head.has(k)) head.set(k, r) })
-      const newKeys = dupCheck()
-      return rows.map((r) => {
-        const g = txt(r['Số phiếu tạm']), h = head.get(g) || r
-        const type = assetTypeMap[norm(h['Loại phiếu'])], d = date(h['Ngày'])
-        const key = txt(r['Mã thẻ hoặc serial'])
-        const card = key ? assets.find((a: any) => norm(a.code) === norm(key)) || assets.find((a: any) => a.serial && norm(a.serial) === norm(key)) : null
-        const it = txt(r['Mã vật tư (thẻ mới)']) ? findBy(items.filter((i) => i.kind !== 'VT'), r['Mã vật tư (thẻ mới)']) : null
-        const isNew = type === 'NHAN' && !!txt(r['Mã vật tư (thẻ mới)'])
-        const cond = txt(r['Tình trạng']) ? condMap[norm(r['Tình trạng'])] : type === 'THU_HOI' ? 'TOT' : null
-        const destTxt = txt(h['Mã dự án đến (điều chuyển)']), dest = destTxt && norm(destTxt) !== 'tong kho' ? findBy(allProjects, destTxt) : null
-        const qty = txt(r['Số lượng']) ? num(r['Số lượng']) : 1, val = txt(r['Giá trị']) ? num(r['Giá trị']) : 0
-        return { n: r.__n, group: g ? 'Phiếu ' + g : undefined, label: `${type ? ASSET_TYPES[type].label : txt(h['Loại phiếu'])} · ${key || txt(r['Mã vật tư (thẻ mới)'])}`,
-          err: errs(!g && 'Thiếu Số phiếu tạm', !type && 'Loại phiếu không đúng', !d && 'Ngày sai hoặc trống (dd/mm/yyyy)',
-            isNew && !it && `Chưa có mã CCDC / tài sản "${txt(r['Mã vật tư (thẻ mới)'])}"`, isNew && key && newKeys(norm(key)) && 'Serial trùng trong file',
-            isNew && (qty === null || qty <= 0) && 'Số lượng phải > 0', isNew && val === null && 'Giá trị phải là số',
-            type === 'NHAN' && !isNew && !card && 'Phiếu nhận: ghi Mã vật tư (thẻ mới) hoặc mã thẻ đang trên đường về dự án',
-            type === 'NHAN' && !isNew && card && card.transit_to_project_id !== projectId && 'Thẻ này không đang trên đường về dự án',
-            type && type !== 'NHAN' && !card && `Không thấy thẻ "${key}" ở dự án`,
-            type === 'GIAO' && !txt(h['Người / tổ đội nhận (phiếu giao)']) && 'Phiếu giao phải ghi người / tổ đội nhận',
-            type === 'HONG_MAT' && cond !== 'HONG' && cond !== 'MAT' && 'Tình trạng phải là Hỏng hoặc Mất',
-            type === 'THU_HOI' && cond !== 'TOT' && cond !== 'HONG' && 'Tình trạng thu hồi phải là Tốt hoặc Hỏng',
-            type === 'DIEU_CHUYEN' && destTxt && norm(destTxt) !== 'tong kho' && !dest && `Không thấy dự án "${destTxt}"`, type === 'DIEU_CHUYEN' && dest?.id === projectId && 'Nơi đến phải khác dự án này'),
-          data: { g, head: { type, date: d ? toISO(d) : null, source: txt(h['Nguồn (phiếu nhận)']) || null, holder: txt(h['Người / tổ đội nhận (phiếu giao)']) || null,
-            to_project_id: type === 'DIEU_CHUYEN' ? dest?.id ?? null : null, carrier: txt(h['Người vận chuyển']) || null, responsible: txt(h['Người chịu trách nhiệm']) || null, description: txt(h['Diễn giải']) || null },
-            line: isNew ? { new_item_id: it?.id, new_serial: key || null, new_qty: qty, new_value: val, note: txt(r['Ghi chú']) || null }
-              : { asset_id: card?.id, condition: type === 'THU_HOI' || type === 'HONG_MAT' ? cond : null, note: txt(r['Ghi chú']) || null } } }
-      })
-    },
+    notes: ['Loại: TSCĐ (tài sản cố định) hoặc CCDC. Mỗi dòng là một thẻ, mã thẻ tự sinh (TS-0001, CC-0001).',
+      'Nguyên giá để trống thì lấy Đơn giá × Số lượng (làm tròn đồng).',
+      'Thời gian phân bổ để trống: giá trị còn lại do kế toán nhập tay; có số tháng: app tự tính đều theo tháng từ Ngày bắt đầu sử dụng.',
+      'Thẻ được ghi vào dự án đang chọn, tình trạng Trong kho. Giao cho người giữ bằng Phiếu bàn giao.'],
+    check: async (rows) => rows.map((r) => {
+      const kind = pick({ tscd: 'TS', ts: 'TS', 'tai san': 'TS', 'tai san co dinh': 'TS', ccdc: 'CCDC', 'cong cu dung cu': 'CCDC' }, r['Loại'])
+      const u = findBy(units, r['ĐVT']), qty = num(r['Số lượng']), price = txt(r['Đơn giá']) ? num(r['Đơn giá']) : null
+      const ov = txt(r['Nguyên giá']) ? num(r['Nguyên giá']) : price !== null && qty !== null ? Math.round(price * qty) : 0
+      const months = txt(r['Thời gian phân bổ (tháng)']) ? num(r['Thời gian phân bổ (tháng)']) : null
+      const d1 = txt(r['Ngày ghi tăng']) ? date(r['Ngày ghi tăng']) : null, d2 = txt(r['Ngày bắt đầu sử dụng']) ? date(r['Ngày bắt đầu sử dụng']) : null
+      return { n: r.__n, label: `${txt(r['Tên gọi'])} (${txt(r['Loại'])}, ${txt(r['Số lượng'])} ${txt(r['ĐVT'])})`,
+        err: errs(!projectId && 'Chưa chọn dự án', !kind && 'Loại phải là TSCĐ hoặc CCDC', !txt(r['Tên gọi']) && 'Thiếu tên gọi', !u && `Chưa có đơn vị "${txt(r['ĐVT'])}"`,
+          (qty === null || qty < 0) && 'Số lượng phải là số ≥ 0', price !== null && price < 0 && 'Đơn giá không được âm', (ov === null || ov < 0) && 'Nguyên giá phải là số ≥ 0',
+          months !== null && (!Number.isInteger(months) || months <= 0) && 'Thời gian phân bổ phải là số tháng nguyên > 0',
+          txt(r['Ngày ghi tăng']) && !d1 && 'Ngày ghi tăng sai (dd/mm/yyyy)', txt(r['Ngày bắt đầu sử dụng']) && !d2 && 'Ngày bắt đầu sử dụng sai (dd/mm/yyyy)'),
+        data: { kind, name: txt(r['Tên gọi']), unit_id: u?.id, qty, group_name: txt(r['Nhóm']) || null, brand_model: txt(r['Nhãn hiệu / Model']) || null,
+          serial: txt(r['Số serial']) || null, unit_price: price, original_value: ov, received_date: d1 ? toISO(d1) : null, voucher_ref: txt(r['Chứng từ gốc']) || null,
+          supplier: txt(r['Nhà cung cấp']) || null, use_start_date: d2 ? toISO(d2) : d1 ? toISO(d1) : null, useful_months: months, location: txt(r['Vị trí cụ thể']) || null,
+          note: txt(r['Ghi chú']) || null, project_id: projectId, status: 'TRONG_KHO', images: [] } }
+    }),
     commit: async (ok) => {
-      const groups = [...new Set(ok.map((x) => x.data.g))]; const nos: string[] = []
-      for (const g of groups) {
-        const ls = ok.filter((x) => x.data.g === g)
-        const v = await q(sb.from('asset_vouchers').insert({ ...ls[0].data.head, project_id: projectId, images: [] }).select().single())
-        await q(sb.from('asset_voucher_lines').insert(ls.map((x, i) => ({ ...x.data.line, voucher_id: v.id, sort: i }))))
-        nos.push(v.no)
+      const codes: string[] = []
+      for (const x of ok) {
+        codes.push(await q(sb.rpc('asset_save', { p_id: null, p: x.data })))
       }
-      return `Đã tạo ${groups.length} phiếu Nháp: ${nos.join(', ')}. Kiểm tra rồi bấm "Ghi sổ các phiếu nháp".`
+      return `Đã thêm ${codes.length} thẻ vào Sổ tài sản & CCDC.`
     },
   }
 

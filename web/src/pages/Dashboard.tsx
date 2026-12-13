@@ -32,7 +32,7 @@ export default function Dashboard() {
         q(sb.from('stock_vouchers').select('id, no, type, status, created_by, reject_reason, date').eq('project_id', projectId).or('status.eq.pending,and(status.eq.draft,reject_reason.not.is.null)')),
         q(sb.from('asset_vouchers').select('id, no, type, status, created_by, reject_reason, date').eq('project_id', projectId).or('status.eq.pending,and(status.eq.draft,reject_reason.not.is.null)')),
         seeCash ? q(sb.from('cash_vouchers').select('id, no, type, status, created_by, reject_reason, date, amount').eq('project_id', projectId).or('status.eq.pending,and(status.eq.draft,reject_reason.not.is.null)')) : Promise.resolve([]),
-        q(sb.from('assets').select('status, original_value').eq('project_id', projectId)),
+        q(sb.from('assets').select('status, original_value').eq('project_id', projectId).neq('status', 'THANH_LY')),
         seeCash ? q(sb.from('cash_balance').select('balance').eq('project_id', projectId)) : Promise.resolve([]),
       ])
       const m2 = units.find((u) => u.code === 'm2')?.id

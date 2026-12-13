@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { App as AntApp, Button, DatePicker, Dropdown, Select, Typography } from 'antd'
+import { App as AntApp, Button, DatePicker, Select, Typography } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useApp, useLookups } from '../../context'
 import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable } from '../../components'
-import { BulkSubmit, ImportButton, useBulkDelete } from '../../importui'
+import { BulkSubmit, useBulkDelete } from '../../importui'
 import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
-import { useImports } from '../../imports'
 import { ASSET_TYPES, STATUS } from '../../lib/constants'
-import { fmtDate, toISO } from '../../lib/format'
+import { fmtDate, fmtDateTime, toISO } from '../../lib/format'
 import { sb, q } from '../../lib/supabase'
 
 export default function AssetVoucherList() {
@@ -24,7 +23,6 @@ export default function AssetVoucherList() {
   const [tick, setTick] = useState(0)
   const [sel, setSel] = useState<any>(null)
   const [showFilter, setShowFilter] = useState(false)
-  const imp = useImports()
 
   useEffect(() => {
     if (!projectId) return
@@ -36,6 +34,7 @@ export default function AssetVoucherList() {
   const pname = (id: string) => allProjects.find((p) => p.id === id)?.name
   const data = useMemo(() => rows.filter((r) => (!type || r.type === type) && (!status || r.status === status)).map((r) => ({
     ...r, n: r.asset_voucher_lines.length,
+    when: r.handed_at || r.date,
     ref: r.type === 'NHAN' ? r.source : r.type === 'GIAO' ? r.holder : r.type === 'DIEU_CHUYEN' ? (r.to_project_id ? pname(r.to_project_id) : 'Tổng kho') : r.responsible,
   })), [rows, type, status])
 
@@ -45,19 +44,17 @@ export default function AssetVoucherList() {
   if (!projectId) return <NoProject />
   return (
     <div className="panel">
-      <PageHeader title="Phiếu CCDC & tài sản" extra={<>
-        {perm('asset', 'edit') && <Dropdown menu={{ items: Object.entries(ASSET_TYPES).map(([key, t]) => ({ key, label: t.label })), onClick: (e) => nav('/assets/vouchers/new?type=' + e.key) }}>
-          <Button icon={<PlusOutlined />}>Tạo phiếu loại…</Button></Dropdown>}
-        {perm('asset', 'edit') && <ImportButton def={imp.assets} onDone={() => setTick((x) => x + 1)} />}
+      <PageHeader title="Phiếu bàn giao tài sản, CCDC" sub="Giao tài sản / CCDC cho người chịu trách nhiệm giữ. Phiếu loại cũ (nhận về, thu hồi, điều chuyển, báo hỏng) vẫn xem được" extra={<>
+        {perm('asset', 'edit') && <Button icon={<PlusOutlined />} type="primary" onClick={() => nav('/assets/vouchers/new?type=GIAO')}>Tạo phiếu bàn giao</Button>}
         {perm('asset', 'edit') && <BulkSubmit rows={data} rpcName="asset_action" onDone={() => setTick((x) => x + 1)} />}
-        <ExcelButton name="phieu-ccdc" rows={data} cols={[{ title: 'Số phiếu', key: 'no' }, { title: 'Ngày', value: (r) => fmtDate(r.date) }, { title: 'Loại', value: (r) => ASSET_TYPES[r.type].label },
-          { title: 'Nơi / người', key: 'ref' }, { title: 'Số thẻ', key: 'n' }, { title: 'Trạng thái', value: (r) => STATUS[r.status].text }, { title: 'Người lập', value: (r) => userName(r.created_by) }]} />
+        <ExcelButton name="phieu-ccdc" rows={data} cols={[{ title: 'Số phiếu', key: 'no' }, { title: 'Ngày giờ', value: (r) => (r.handed_at ? fmtDateTime(r.handed_at) : fmtDate(r.date)) }, { title: 'Loại', value: (r) => ASSET_TYPES[r.type].label },
+          { title: 'Người nhận / nơi', key: 'ref' }, { title: 'Diễn giải', key: 'description' }, { title: 'Số thẻ', key: 'n' }, { title: 'Trạng thái', value: (r) => STATUS[r.status].text }, { title: 'Người lập', value: (r) => userName(r.created_by) }]} />
       </>} />
       <HotkeyBar actions={[
         { k: 'F1', run: sel && (() => open(sel)) },
         { k: 'F2', run: sel && (() => open(sel)) },
         { k: 'F3', disabled: true, hint: 'Dùng trong form phiếu' },
-        { k: 'F4', run: perm('asset', 'edit') && (() => nav(`/assets/vouchers/new?type=${type || sel?.type || 'GIAO'}&st=${sel?.status === 'draft' ? 'draft' : 'post'}`)), primary: true, hint: 'Phiếu mới cùng loại với phiếu đang chọn' },
+        { k: 'F4', run: perm('asset', 'edit') && (() => nav(`/assets/vouchers/new?type=GIAO&st=${sel?.status === 'draft' ? 'draft' : 'post'}`)), primary: true, hint: 'Phiếu bàn giao mới' },
         { k: 'F5', run: () => setShowFilter((x) => !x) },
         { k: 'F8', run: (bulk.keys.length || sel) && (() => bulk.ask(bulk.keys.length ? undefined : [sel])), danger: true, label: bulk.keys.length ? `Xóa (${bulk.keys.length})` : undefined, hint: 'Xóa phiếu Nháp (Quản trị: thêm phiếu Đã hủy)' },
       ]} />
@@ -70,9 +67,11 @@ export default function AssetVoucherList() {
         onRow={(r) => ({ onClick: () => setSel(r), onDoubleClick: () => open(r), style: { cursor: 'pointer', background: r.id === sel?.id ? ROW_SELECTED_BG : undefined } })}
         columns={[
           { title: 'Số phiếu', dataIndex: 'no', render: (v, r) => <a onClick={() => nav('/assets/vouchers/' + r.id)}>{v}</a> },
-          { title: 'Ngày', dataIndex: 'date', render: fmtDate },
+          { title: 'Ngày giờ', dataIndex: 'when', render: (v, r) => (r.handed_at ? fmtDateTime(v) : fmtDate(v)) },
           { title: 'Loại', dataIndex: 'type', render: (v) => ASSET_TYPES[v].label },
-          { title: 'Nơi / người', dataIndex: 'ref' },
+          { title: 'Người nhận / nơi', dataIndex: 'ref' },
+          { title: 'Diễn giải', dataIndex: 'description', width: 220 },
+          { title: 'Ảnh', dataIndex: 'images', width: 60, align: 'right', render: (v) => v?.length || '' },
           { title: 'Số thẻ', dataIndex: 'n', align: 'right' },
           { title: 'Trạng thái', dataIndex: 'status', render: (v) => <StatusTag status={v} /> },
           { title: 'Người lập', dataIndex: 'created_by', sortValue: (r: any) => userName(r.created_by), render: userName },

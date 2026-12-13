@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
-import { App as AntApp, Button, Input, Modal, Segmented, Select, Space, Switch, Tabs, Tag } from 'antd'
+import { App as AntApp, Button, Input, Modal, Segmented, Select, Space, Switch, Tag } from 'antd'
 import { MergeCellsOutlined } from '@ant-design/icons'
 import { useApp, useLookups } from '../../context'
 import { ExcelButton, ItemModal, ItemSelect, PageHeader, Thumbs, DataTable } from '../../components'
 import { ImportButton } from '../../importui'
 import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
 import { useImports } from '../../imports'
-import { ITEM_CATS, ITEM_KINDS } from '../../lib/constants'
+import { ITEM_CATS } from '../../lib/constants'
 import { fmtDate } from '../../lib/format'
 import { rpc, sb, q } from '../../lib/supabase'
 
@@ -14,7 +14,7 @@ export default function Items() {
   const { items, unitName, userName, reload } = useLookups()
   const { perm, isAdmin, session } = useApp()
   const { message } = AntApp.useApp()
-  const [kind, setKind] = useState('VT')
+  const kind = 'VT'   // v2.4: danh mục chỉ còn vật tư; CCDC / tài sản quản lý ở Sổ tài sản & CCDC
   const [cat, setCat] = useState<string>()
   const [active, setActive] = useState('1')
   const [text, setText] = useState('')
@@ -50,7 +50,7 @@ export default function Items() {
 
   return (
     <div className="panel">
-      <PageHeader title="Vật tư, CCDC, tài sản" sub="Mã đã dùng trên phiếu không xóa, chỉ chuyển sang Ngừng dùng" extra={<>
+      <PageHeader title="Danh mục vật tư" sub="Mã đã dùng trên phiếu không xóa, chỉ chuyển sang Ngừng dùng. CCDC, tài sản quản lý ở Tài sản & CCDC → Sổ" extra={<>
         {canAdd && <ImportButton def={imp.items} />}
         {isAdmin && <Button icon={<MergeCellsOutlined />} onClick={() => setMerge(true)}>Gộp mã trùng</Button>}
         <ExcelButton name={`danh-muc-${kind}`} rows={rows} cols={[
@@ -58,7 +58,6 @@ export default function Items() {
           { title: 'Phân loại', value: (r) => ITEM_CATS[r.category] || '' }, { title: 'Quy cách', key: 'spec' }, { title: 'Đang dùng', value: (r) => (r.active ? 'Có' : 'Không') },
         ]} />
       </>} />
-      <Tabs activeKey={kind} onChange={(k) => { setKind(k); setCat(undefined) }} items={Object.entries(ITEM_KINDS).map(([key, label]) => ({ key, label }))} />
       <HotkeyBar actions={[
         { k: 'F1', run: selected && canEdit(selected) && (() => setEdit(selected)), hint: 'Xem mã đang chọn' },
         { k: 'F2', run: selected && canEdit(selected) && (() => setEdit(selected)), hint: 'Sửa mã đang chọn (Quản trị hoặc người tạo)' },

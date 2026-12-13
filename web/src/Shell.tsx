@@ -17,6 +17,7 @@ import PoForm from './pages/po/PoForm'
 import StockList from './pages/stock/StockList'
 import StockForm from './pages/stock/StockForm'
 import AssetRegister from './pages/assets/AssetRegister'
+import AssetCardForm from './pages/assets/AssetCardForm'
 import AssetVoucherList from './pages/assets/AssetVoucherList'
 import AssetVoucherForm from './pages/assets/AssetVoucherForm'
 import CashList from './pages/cash/CashList'
@@ -57,7 +58,7 @@ function MainLayout() {
   const items: any[] = [
     { key: '/', icon: <DashboardOutlined />, label: 'Tổng quan' },
     (perm('catalog', 'view') || perm('zone', 'view')) && { key: 'cat', icon: <AppstoreOutlined />, label: 'Danh mục', children: [
-      perm('catalog', 'view') && { key: '/catalog/items', label: 'Vật tư, CCDC, tài sản' },
+      perm('catalog', 'view') && { key: '/catalog/items', label: 'Danh mục vật tư' },
       perm('zone', 'view') && { key: '/catalog/projects', label: 'Dự án, vị trí, hạng mục' },
       perm('catalog', 'view') && { key: '/catalog/small', label: 'Danh mục khác' },
     ].filter(Boolean) },
@@ -70,9 +71,9 @@ function MainLayout() {
       { key: '/stock?type=XH', label: '5. Xuất hủy' },
       { key: '/stock', label: 'Tất cả phiếu' },
     ] },
-    perm('asset', 'view') && { key: 'assets', icon: <ToolOutlined />, label: 'CCDC & Tài sản', children: [
-      { key: '/assets', label: 'Sổ CCDC & tài sản' },
-      { key: '/assets/vouchers', label: 'Phiếu CCDC & tài sản' },
+    perm('asset', 'view') && { key: 'assets', icon: <ToolOutlined />, label: 'Tài sản & CCDC', children: [
+      { key: '/assets', label: 'Sổ tài sản & CCDC' },
+      { key: '/assets/vouchers', label: 'Phiếu bàn giao TS, CCDC' },
     ] },
     perm('progress', 'view') && { key: 'progress', icon: <AreaChartOutlined />, label: 'Tiến độ thi công', children: [
       { key: '/progress/update', label: perm('progress', 'edit') ? 'Cập nhật tiến độ' : 'Lịch sử cập nhật' },
@@ -125,6 +126,7 @@ function MainLayout() {
               <Route path="/stock" element={<StockList />} />
               <Route path="/stock/:id" element={<StockForm key={loc.pathname + loc.search} />} />
               <Route path="/assets" element={<AssetRegister />} />
+              <Route path="/assets/card/:id" element={<AssetCardForm key={loc.pathname} />} />
               <Route path="/assets/vouchers" element={<AssetVoucherList />} />
               <Route path="/assets/vouchers/:id" element={<AssetVoucherForm key={loc.pathname + loc.search} />} />
               <Route path="/cash" element={<CashList />} />
@@ -155,7 +157,7 @@ function MainLayout() {
         <Link to="/stock/new?type=NK"><ImportOutlined />Nhập kho</Link>
         <Link to="/stock/new?type=XK"><ExportOutlined />Xuất thi công</Link>
         <Link to="/progress/update"><AreaChartOutlined />Tiến độ</Link>
-        <Link to="/assets"><ToolOutlined />CCDC</Link>
+        <Link to="/assets"><ToolOutlined />Tài sản</Link>
         <Link to="/reports/stock"><InboxOutlined />Tồn kho</Link>
       </nav>}
     </Layout>

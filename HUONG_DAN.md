@@ -9,7 +9,7 @@ App gồm 2 phần, giống một cửa hàng: **Supabase** là cái kho (lưu d
    - Database password: đặt mật khẩu mạnh và cất giữ (app không cần, chỉ để quản trị).
 2. Đợi dự án tạo xong, vào **SQL Editor → New query**:
    - Mở file `supabase/migrations/001_schema.sql`, copy toàn bộ, dán vào, bấm **Run**.
-   - Làm tương tự lần lượt với `002_storage.sql`, `003_images_optional.sql`, `004_progress.sql`, `005_admin_users.sql`, `006_voucher_delete.sql`, `007_zone_tree.sql`, `008_drop_drawings.sql`, `009_voucher_rules.sql`, `010_permissions.sql`, `011_numbering.sql`, `012_no_approval.sql`. Mỗi file chỉ chạy **một lần**.
+   - Làm tương tự lần lượt với `002_storage.sql`, `003_images_optional.sql`, `004_progress.sql`, `005_admin_users.sql`, `006_voucher_delete.sql`, `007_zone_tree.sql`, `008_drop_drawings.sql`, `009_voucher_rules.sql`, `010_permissions.sql`, `011_numbering.sql`, `012_no_approval.sql`, `013_asset_register.sql`. Mỗi file chỉ chạy **một lần**.
 3. Vào **Project Settings → API** (hoặc **Connect**), copy 2 giá trị:
    - `Project URL` (dạng `https://xxxx.supabase.co`)
    - `anon public` key (chuỗi dài bắt đầu bằng `eyJ...` hoặc `sb_publishable_...`). Khóa này được phép nằm trong web; dữ liệu đã được khóa theo quyền ở cơ sở dữ liệu.
@@ -42,7 +42,7 @@ Mở http://localhost:5173.
 2. Quản trị vào **Danh mục → Dự án, vị trí, hạng mục → Thêm dự án**. Kho dự án được tạo tự động.
 3. Thêm vị trí và hạng mục, hoặc **Dán từ Excel** cả bảng một lần. Vị trí chia bao nhiêu cấp cũng được: hạ tầng chỉ cần Phân khu → Hạng mục; chung cư có thể Tháp → Tầng → Căn → Phòng → Hạng mục. Nhánh nào cần chia nhỏ thì bấm **Vị trí con**, không cần thì gắn hạng mục luôn. Nhiều tầng giống nhau: làm xong một tầng rồi bấm **Nhân bản** (ví dụ Tầng 05 → Tầng 06…30). Bấm **Tên các cấp** để đặt tên cột báo cáo (Tháp, Tầng, Khu / Căn, Phòng).
 4. Quản trị vào **Hệ thống → Người dùng → Tạo tài khoản**: nhập họ tên, email, mật khẩu tạm (có nút tạo ngẫu nhiên), tích **dự án được làm việc** và quyền **Xem / Sửa / Xóa** theo từng phân hệ (xem mục 4b). Bấm sao chép thông tin đăng nhập và gửi cho người dùng; lần đầu đăng nhập họ phải đổi mật khẩu riêng. Quên mật khẩu → Quản trị bấm **Đặt lại mật khẩu**.
-5. Nhập danh mục vật tư (**Danh mục → Vật tư, CCDC, tài sản**), tổ đội (**Danh mục khác**).
+5. Nhập danh mục vật tư (**Danh mục → Danh mục vật tư**), tổ đội (**Danh mục khác**). CCDC, tài sản nhập ở **Tài sản & CCDC → Sổ tài sản & CCDC** (từng thẻ hoặc Nhập từ Excel).
 6. Tồn kho ban đầu: Quản trị lập **Phiếu tồn đầu kỳ** (Kho dự án → Tất cả phiếu → Thêm). Tồn quỹ ban đầu: Thủ quỹ lập phiếu thu, nguồn "Tồn quỹ đầu kỳ".
 
 ## 4. Quy tắc đã cài sẵn trong cơ sở dữ liệu
@@ -61,6 +61,14 @@ Các quy tắc nằm ở tầng dữ liệu nên không ai lách được qua gi
 - Vị trí / hạng mục: xóa được khi chưa có PO, phiếu, tiến độ; vị trí phải xóa hết vị trí con và hạng mục trước. Đã dùng thì tắt Đang dùng.
 - Vị trí nhiều cấp (tối đa 8 cấp): mã vị trí chỉ cần không trùng trong cùng vị trí cha; không tạo được vòng lặp cha – con. PO, phiếu, tiến độ luôn ghi vào một hạng mục; báo cáo cộng dồn lên các cấp trên. % tiến độ của một vị trí chỉ cộng hạng mục đơn vị m².
 - Không còn bước duyệt (từ v2.3): mọi phiếu (kể cả Trả kho tổng, Xuất hủy, phiếu chi vượt hạn mức, điều chuyển CCDC) ghi sổ ngay khi bấm Ghi sổ.
+- Tài sản & CCDC (từ v2.4):
+  - **Sổ tài sản & CCDC**: mỗi tài sản / lô CCDC là một thẻ, tạo trực tiếp ở Sổ (F4), mã tự sinh `TS-0001` (tài sản cố định) / `CC-0001` (CCDC). Thẻ tự mang tên, ĐVT, nhóm, model, serial, nguyên giá, chứng từ gốc, nhà cung cấp, thời gian phân bổ…; danh mục chỉ còn vật tư.
+  - Sổ hiện thẻ của dự án đang chọn + thẻ ở **Tổng kho** (không thuộc dự án nào).
+  - Tình trạng Trong kho / Đang sửa chữa / Hỏng chờ xử lý / Mất / Thanh lý và nơi quản lý: sửa ở thẻ, có ghi Nhật ký. **Đang dùng + người giữ chỉ có qua Phiếu bàn giao.** Đổi tình trạng ở Sổ xong thì phiếu bàn giao trước đó không bỏ ghi sổ được nữa.
+  - Giá trị còn lại: có "Thời gian phân bổ (tháng)" thì app tự tính đều theo tháng từ Ngày bắt đầu sử dụng (ví dụ 9.400.000 / 12 tháng = 783.333 / tháng); để trống thì kế toán nhập tay (nút Cập nhật giá trị còn lại). Chỉ để theo dõi nội bộ, không thay sổ kế toán.
+  - Xóa thẻ (F8): chỉ thẻ chưa có phiếu nào (nhập nhầm). Đã có phiếu → chuyển Thanh lý.
+  - **Phiếu bàn giao**: bắt buộc Người nhận (chọn nhân sự / tổ đội, hoặc gõ tên + SĐT người ngoài) và Ngày giờ bàn giao; ngày phiếu lấy theo ngày giờ bàn giao. Lô CCDC giao một phần: ghi "SL giao" nhỏ hơn số lượng thẻ → app tách thẻ con (giao 2 / 4 máy `CC-0001` → thẻ `CC-0001.1` 2 máy cho người nhận, `CC-0001` còn 2 máy; nguyên giá chia theo tỉ lệ, làm tròn đồng). Bỏ ghi sổ phiếu thì gộp lại. Thu hồi = lập phiếu bàn giao lại cho thủ kho.
+  - Phiếu loại cũ (Nhận về, Thu hồi, Điều chuyển, Báo hỏng / mất) không tạo mới nữa, phiếu đã có vẫn xem / bỏ ghi sổ được.
 - Khóa sổ theo tháng; mở khóa phải ghi lý do. Mọi thay đổi ghi vào nhật ký, không ai sửa / xóa được.
 
 ## 4b. Phân quyền dạng tích (từ v2.3)
@@ -68,7 +76,7 @@ Các quy tắc nằm ở tầng dữ liệu nên không ai lách được qua gi
 Không còn vai trò theo chức vụ. Quản trị vào **Hệ thống → Người dùng & phân quyền → Phân quyền**, tích:
 
 - **Dự án được làm việc**: người dùng chỉ thấy dữ liệu các dự án này.
-- **Quyền theo phân hệ**: Danh mục · Dự án, vị trí, hạng mục · PO · Phiếu kho · CCDC & Tài sản · Quỹ tiền mặt · Tiến độ · Báo cáo · Khóa sổ · Hệ thống.
+- **Quyền theo phân hệ**: Danh mục · Dự án, vị trí, hạng mục · PO · Phiếu kho · CCDC & Tài sản (gồm Sổ và Phiếu bàn giao) · Quỹ tiền mặt · Tiến độ · Báo cáo · Khóa sổ · Hệ thống.
   - **Xem**: thấy trên menu, xem dữ liệu. **Sửa**: thêm, sửa, ghi sổ / gửi duyệt. **Xóa**: xóa phiếu (người lập luôn xóa được phiếu Nháp của mình).
   - Không có quyền Duyệt: **Sửa** gồm cả ghi sổ, bỏ ghi sổ, hủy phiếu (của mình và của người khác) và cập nhật giá trị còn lại CCDC.
   - Tiến độ: Xóa = sửa / xóa lần cập nhật đã nhập.
@@ -140,3 +148,4 @@ git checkout v2.0       # mở lại đúng code của v2.0 (quay về bản m�
 | v2.1 | 07/12/2026 | Vị trí nhiều cấp (Tháp → Tầng → Căn → Phòng, tùy biến từng nhánh), nhân bản tầng, tên các cấp; chọn hạng mục bằng một ô có đường dẫn; PO thêm hàng loạt theo hạng mục; báo cáo lọc theo nhánh vị trí, hạng mục xuyên tầng, "Xem đến cấp"; mọi báo cáo và danh sách sắp xếp được và kéo đổi độ rộng cột (migration 007) |
 | v2.2 | 07/12/2026 | Bỏ "Bản đồ tiến độ" và "Thiết lập bản vẽ"; thẻ "% thi công" ở Tổng quan mở báo cáo Tiến độ thi công (migration 008 xóa bảng bản vẽ) |
 | v2.3 | 13/12/2026 | Logo Thiên Sơn Stone Group, tên app "Quản lý Dự án", số phiên bản ở góc menu (lấy từ `web/package.json`); phím tắt F1–F10, Enter chuyển ô; nút Ghi sổ / Nháp ở form phiếu kho; PO không bắt buộc (nhóm "Ngoài PO"), cho phép tồn âm có cảnh báo, xóa được phiếu kho đã ghi sổ, tháng khóa sổ không xóa được phiếu (migration 009); phân quyền dạng tích thay vai trò, bỏ bước duyệt (migration 010, 012); đánh số phiếu kho theo tháng `12.26-NK-001`, cấp số khi ghi sổ, đánh lại số (migration 011); phím tắt cả ở CCDC, Quỹ, Dự án – vị trí |
+| v2.4 | 14/12/2026 | Menu **Tài sản & CCDC** gồm Sổ tài sản & CCDC + Phiếu bàn giao TS, CCDC; danh mục đổi tên **Danh mục vật tư** (bỏ tab CCDC, Tài sản); thẻ tạo trực tiếp ở Sổ, đủ thông tin theo kế toán, giá trị còn lại tự tính theo thời gian phân bổ; phiếu bàn giao bắt buộc người nhận + ngày giờ, giao một phần lô CCDC; nhập thẻ từ Excel; thẻ CCDC / tài sản cũ và mã danh mục chưa có thẻ tự chuyển sang Sổ (migration 013) |

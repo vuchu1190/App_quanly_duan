@@ -434,5 +434,79 @@ await ok('QS đặt tên các cấp; CBKT không được', async () => {
   await throws('  CBKT đặt tên cấp', () => as('cbkt', `select set_level_names($1, array['X'])`, [P]), /không có quyền/)
 })
 
+
+console.log('013 · Sổ tài sản & CCDC, phiếu bàn giao')
+let MC01
+await ok('Trước 013: danh mục có CCDC MC01 chưa có thẻ', async () => {
+  const cai = (await one('admin', `select id from units where code='cai'`)).id
+  MC01 = (await one('admin', `insert into items(kind,code,name,unit_id) values('CCDC','MC01','Máy cắt đá cầm tay MAKITA',$1) returning id`, [cai])).id
+})
+await db.exec(readFileSync(new URL('../migrations/013_asset_register.sql', import.meta.url), 'utf8'))
+const UNIT = (await one('admin', `select id from units where code='cai'`)).id
+const save = (u, id, p) => one(u, 'select asset_save($1, $2::jsonb) id', [id, JSON.stringify(p)]).then((r) => r.id)
+const cardOf = (id) => one('admin', 'select * from assets where id=$1', [id])
+await ok('013: thẻ cũ có tên, loại, ĐVT chép từ danh mục', async () => {
+  const c = await card(); eq(c.name, 'Máy cắt đá', 'tên'); eq(c.kind, 'CCDC', 'loại'); eq(!!c.unit_id, true, 'ĐVT')
+})
+await ok('013: MC01 thành thẻ ở Tổng kho, SL 0, giữ mã; danh mục CCDC ngừng dùng', async () => {
+  const c = await one('admin', `select * from assets where item_id=$1`, [MC01])
+  eq(c.code, 'MC01', 'mã'); eq(c.qty, '0.00', 'SL'); eq(c.project_id, null, 'Tổng kho')
+  eq((await one('admin', `select count(*) c from items where kind<>'VT' and active`)).c, 0, 'danh mục CCDC/TS')
+})
+await ok('CBKT thấy thẻ ở Tổng kho; QS (không có quyền CCDC) không thấy', async () => {
+  eq((await as('cbkt', `select id from assets where code='MC01'`)).length, 1, 'CBKT')
+  eq((await as('qs', `select id from assets where code='MC01'`)).length, 0, 'QS')
+})
+let G
+await ok('Tạo thẻ ở Sổ: mã tự sinh CC-0001, TS-0001', async () => {
+  G = await save('cbkt', null, { kind: 'CCDC', name: 'Máy cắt MAKITA 4100NH3', unit_id: UNIT, qty: 3, unit_price: 3333333.33, original_value: 10000000, project_id: P, received_date: '2026-12-05' })
+  eq((await cardOf(G)).code, 'CC-0001', 'mã CCDC'); eq((await cardOf(G)).residual_value, '10000000.00', 'GTCL ban đầu = nguyên giá')
+  const t = await save('admin', null, { kind: 'TS', name: 'Xe nâng 3 tấn', unit_id: UNIT, qty: 1, original_value: 420000000, project_id: null, useful_months: 60 })
+  eq((await cardOf(t)).code, 'TS-0001', 'mã TS')
+})
+await throws('QS không tạo được thẻ', () => save('qs', null, { kind: 'CCDC', name: 'X', unit_id: UNIT, qty: 1, project_id: P }), /quyền/)
+await throws('Số lượng âm bị chặn', () => save('cbkt', null, { kind: 'CCDC', name: 'X', unit_id: UNIT, qty: -1, project_id: P }), /âm/)
+await throws('Thiếu tên bị chặn', () => save('cbkt', null, { kind: 'CCDC', name: ' ', unit_id: UNIT, qty: 1, project_id: P }), /Tên/)
+await throws('Không tự đặt Đang dùng ở Sổ', () => save('cbkt', null, { kind: 'CCDC', name: 'X', unit_id: UNIT, qty: 1, project_id: P, status: 'DANG_DUNG' }), /bàn giao/)
+await throws('CBKT2 không sửa thẻ dự án khác', async () => save('cbkt2', G, { kind: 'CCDC', name: 'X', unit_id: UNIT, qty: 1, project_id: P2 }), /quyền/)
+let BG
+await throws('Phiếu bàn giao thiếu ngày giờ bị chặn', async () => {
+  BG = await av('cbkt', 'GIAO', { holder: 'Lê Hoàng Nam' }, [{ asset_id: G, qty: 1 }])
+  await act('cbkt', 'asset_action', BG, 'submit')
+}, /Ngày giờ/)
+await ok('Giao 1/3 máy: tách thẻ CC-0001.1, chia nguyên giá làm tròn đồng; ngày phiếu theo ngày giờ giao', async () => {
+  await as('cbkt', `update asset_vouchers set handed_at='2026-12-14 08:30+07' where id=$1`, [BG])
+  eq(await act('cbkt', 'asset_action', BG, 'submit'), 'posted', 'ghi sổ')
+  const ch = await one('admin', `select * from assets where parent_id=$1`, [G]); const g = await cardOf(G)
+  eq(ch.code, 'CC-0001.1', 'mã con'); eq(ch.qty, '1.00', 'SL con'); eq(ch.original_value, '3333333.00', 'NG con'); eq(ch.holder, 'Lê Hoàng Nam', 'người giữ'); eq(ch.status, 'DANG_DUNG', 'tt')
+  eq(g.qty, '2.00', 'SL gốc'); eq(g.original_value, '6666667.00', 'NG gốc'); eq(g.status, 'TRONG_KHO', 'gốc vẫn trong kho')
+  eq((await one('admin', 'select date from asset_vouchers where id=$1', [BG])).date.toISOString?.().slice(0, 10) ?? '', '2026-12-14', 'ngày phiếu')
+})
+await ok('Bỏ ghi phiếu bàn giao: gộp lại như cũ', async () => {
+  await act('cbkt', 'asset_action', BG, 'unpost'); const g = await cardOf(G)
+  eq(g.qty, '3.00', 'SL'); eq(g.original_value, '10000000.00', 'NG'); eq((await one('admin', `select count(*) c from assets where parent_id=$1`, [G])).c, 0, 'thẻ con')
+})
+await throws('Giao quá số lượng bị chặn', async () => {
+  const id = await av('cbkt', 'GIAO', { holder: 'X', handed_at: '2026-12-14 09:00+07' }, [{ asset_id: G, qty: 5 }]); await act('cbkt', 'asset_action', id, 'submit')
+}, /chỉ còn/)
+await ok('Giao cả thẻ: Đang dùng, có người giữ', async () => {
+  await act('cbkt', 'asset_action', BG, 'cancel')
+  const id = await av('cbkt', 'GIAO', { holder: 'Trần Minh Đức', handed_at: '2026-12-14 10:00+07' }, [{ asset_id: G }])
+  await act('cbkt', 'asset_action', id, 'submit'); const g = await cardOf(G); eq(g.status, 'DANG_DUNG', 'tt'); eq(g.holder, 'Trần Minh Đức', 'giữ')
+  BG = id
+})
+await ok('Sửa ở Sổ: chuyển Đang sửa chữa (ghi nhật ký) → phiếu trước không bỏ ghi được', async () => {
+  const g = await cardOf(G)
+  await save('cbkt', G, { ...g, status: 'SUA_CHUA', images: g.images })
+  eq((await cardOf(G)).status, 'SUA_CHUA', 'tt'); eq((await cardOf(G)).holder, 'Trần Minh Đức', 'vẫn giữ người giữ')
+  eq((await one('admin', `select count(*) c from audit_log where table_name='assets' and record_id=$1`, [G])).c > 0, true, 'nhật ký')
+  await throws('  Bỏ ghi phiếu giao sau khi sửa ở Sổ', () => act('cbkt', 'asset_action', BG, 'unpost'), /sau phiếu này/)
+})
+await throws('Thẻ đã có phiếu không xóa được', () => as('cbkt', 'select asset_delete($1)', [G]), /Thanh lý/)
+await ok('Thẻ chưa có phiếu xóa được', async () => {
+  const id = await save('cbkt', null, { kind: 'CCDC', name: 'Nhập nhầm', unit_id: UNIT, qty: 1, project_id: P })
+  await as('cbkt', 'select asset_delete($1)', [id]); eq(await cardOf(id), undefined, 'đã xóa')
+})
+
 console.log(`\n${pass} đạt, ${fail} lỗi`)
 process.exit(fail ? 1 : 0)

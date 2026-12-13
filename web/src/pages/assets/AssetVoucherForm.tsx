@@ -6,13 +6,13 @@ import dayjs from 'dayjs'
 import { useApp, useLookups } from '../../context'
 import { AuditFooter, ImageField, ItemSelect, PageHeader, StatusTag, VoucherActions } from '../../components'
 import { ASSET_STATUS, ASSET_TYPES } from '../../lib/constants'
-import { fmtMoney, numFormatter, numParser, toISO } from '../../lib/format'
+import { fmtMoney, fmtQty, numFormatter, numParser, toISO } from '../../lib/format'
 import { rpc, sb, q } from '../../lib/supabase'
 import { VoucherFormKeys, enterToNext, focusLastRow } from '../../hotkeys'
 import { useBulkDelete } from '../../importui'
 
 let tmp = 0
-const blank = (isNew = false) => ({ key: 'n' + ++tmp, asset_id: undefined, mode: isNew ? 'new' : 'card', new_item_id: undefined, new_code: '', new_serial: '', new_qty: 1, new_value: undefined, condition: undefined, note: '' })
+const blank = (isNew = false) => ({ key: 'n' + ++tmp, asset_id: undefined as string | undefined, qty: undefined as number | undefined, mode: isNew ? 'new' : 'card', new_item_id: undefined, new_code: '', new_serial: '', new_qty: 1, new_value: undefined, condition: undefined, note: '' })
 // Tình trạng thẻ hợp lệ cho từng loại phiếu
 const VALID: Record<string, string[]> = { GIAO: ['TRONG_KHO', 'DANG_DUNG'], THU_HOI: ['DANG_DUNG'], DIEU_CHUYEN: ['TRONG_KHO', 'DANG_DUNG', 'HONG'], HONG_MAT: ['TRONG_KHO', 'DANG_DUNG', 'HONG'] }
 
@@ -21,12 +21,12 @@ export default function AssetVoucherForm() {
   const [sp] = useSearchParams()
   const isNew = id === 'new'
   const { projectId, perm, allProjects, session, isAdmin } = useApp()
-  const { itemById, crews } = useLookups()
+  const { crews, profiles, unitName } = useLookups()
   const { message } = AntApp.useApp()
   const nav = useNavigate()
   const [form] = Form.useForm()
   const [v, setV] = useState<any>(null)
-  const [type, setType] = useState(sp.get('type') || 'NHAN')
+  const [type, setType] = useState(sp.get('type') || 'GIAO')
   const [postMode, setPostMode] = useState(id === 'new' && sp.get('st') !== 'draft')
   const [lines, setLines] = useState<any[]>([blank(type === 'NHAN')])
   const [assets, setAssets] = useState<any[]>([])
@@ -34,12 +34,19 @@ export default function AssetVoucherForm() {
 
   const load = async () => {
     if (!projectId) return
-    setAssets(await q(sb.from('assets').select('*').or(`project_id.eq.${projectId},transit_to_project_id.eq.${projectId}`).order('code')))
-    if (isNew) { form.setFieldsValue({ date: dayjs(), images: [] }); return }
+    const cards = await q(sb.from('assets').select('*').or(`project_id.eq.${projectId},transit_to_project_id.eq.${projectId}`).order('code'))
+    setAssets(cards)
+    if (isNew) {
+      form.setFieldsValue({ date: dayjs(), handed_at: dayjs(), images: [] })
+      // Lập từ Sổ: các thẻ đã tích sẵn thành dòng, SL giao = cả thẻ
+      const pre = (sp.get('cards') || '').split(',').filter(Boolean)
+      if (pre.length) setLines(pre.map((cid) => ({ ...blank(), asset_id: cid, qty: Number(cards.find((a: any) => a.id === cid)?.qty) || undefined })))
+      return
+    }
     const x = await q(sb.from('asset_vouchers').select('*').eq('id', id).single())
     const ls = await q(sb.from('asset_voucher_lines').select('*').eq('voucher_id', id).order('sort'))
-    setV(x); setType(x.type); form.setFieldsValue({ ...x, date: dayjs(x.date), to_project_id: x.to_project_id ?? (x.type === 'DIEU_CHUYEN' ? 'central' : undefined) })
-    setLines(ls.map((l: any) => ({ ...l, key: l.id, mode: !l.asset_id && l.new_item_id ? 'new' : 'card' })))
+    setV(x); setType(x.type); form.setFieldsValue({ ...x, date: dayjs(x.date), handed_at: x.handed_at ? dayjs(x.handed_at) : null, to_project_id: x.to_project_id ?? (x.type === 'DIEU_CHUYEN' ? 'central' : undefined) })
+    setLines(ls.map((l: any) => ({ ...l, qty: l.qty != null ? Number(l.qty) : undefined, key: l.id, mode: !l.asset_id && l.new_item_id ? 'new' : 'card' })))
   }
   useEffect(() => { load().catch((e) => message.error(e.message)) }, [id, projectId])
 
@@ -48,20 +55,24 @@ export default function AssetVoucherForm() {
   const setLine = (key: string, patch: any) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
   const cardOptions = (cur?: string) => assets.filter((a) => a.id === cur || (type === 'NHAN'
     ? a.status === 'TREN_DUONG' && a.transit_to_project_id === projectId
-    : a.project_id === projectId && a.status !== 'TREN_DUONG' && VALID[type]?.includes(a.status)))
-    .map((a) => ({ value: a.id, label: `${a.code} – ${itemById(a.item_id)?.name ?? ''} (${ASSET_STATUS[a.status].text}${a.holder ? ', ' + a.holder : ''})` }))
+    : a.project_id === projectId && a.status !== 'TREN_DUONG' && VALID[type]?.includes(a.status) && (type !== 'GIAO' || Number(a.qty) > 0)))
+    .map((a) => ({ value: a.id, label: `${a.code} – ${a.name ?? ''} · ${fmtQty(a.qty)} ${unitName(a.unit_id)} (${ASSET_STATUS[a.status]?.text ?? a.status}${a.holder ? ', ' + a.holder : ''})` }))
+  const cardOf = (cid?: string) => assets.find((a) => a.id === cid)
 
   const save = async () => {
     const h = await form.validateFields()
     const valid = lines.filter((l) => l.asset_id || l.new_item_id)
-    const header = { ...h, date: toISO(h.date), type, project_id: projectId, to_project_id: h.to_project_id === 'central' ? null : h.to_project_id ?? null }
+    const giao = type === 'GIAO'
+    const header = { ...h, date: giao ? toISO(h.handed_at) : toISO(h.date), handed_at: giao && h.handed_at ? dayjs(h.handed_at).toISOString() : v?.handed_at ?? null, type, project_id: projectId, to_project_id: h.to_project_id === 'central' ? null : h.to_project_id ?? null }
     let vid = v?.id
     if (isNew) vid = (await q(sb.from('asset_vouchers').insert(header).select().single())).id
     else await q(sb.from('asset_vouchers').update(header).eq('id', vid))
     await q(sb.from('asset_voucher_lines').delete().eq('voucher_id', vid))
     if (valid.length) await q(sb.from('asset_voucher_lines').insert(valid.map((l, i) => l.mode === 'new'
       ? { voucher_id: vid, sort: i, new_item_id: l.new_item_id, new_code: l.new_code || null, new_serial: l.new_serial || null, new_qty: l.new_qty || 1, new_value: l.new_value || 0, note: l.note || null }
-      : { voucher_id: vid, sort: i, asset_id: l.asset_id, condition: l.condition || null, note: l.note || null })))
+      : { voucher_id: vid, sort: i, asset_id: l.asset_id, condition: l.condition || null, note: l.note || null,
+          // Bàn giao một phần lô CCDC: ghi SL giao; giao cả thẻ thì để trống
+          qty: type === 'GIAO' && l.qty && l.qty < Number(cardOf(l.asset_id)?.qty) ? l.qty : null })))
     return vid
   }
   const onSave = async () => {
@@ -92,9 +103,14 @@ export default function AssetVoucherForm() {
     type === 'NHAN' && { title: 'Serial', render: (_: any, l: any) => l.mode === 'new' && <Input value={l.new_serial} disabled={dis} onChange={(e) => setLine(l.key, { new_serial: e.target.value })} style={{ width: 120 }} /> },
     type === 'NHAN' && { title: 'SL', render: (_: any, l: any) => l.mode === 'new' && <InputNumber value={l.new_qty} min={1} disabled={dis} onChange={(val) => setLine(l.key, { new_qty: val })} style={{ width: 70 }} /> },
     type === 'NHAN' && { title: 'Nguyên giá', render: (_: any, l: any) => l.mode === 'new' && <InputNumber value={l.new_value} min={0} disabled={dis} formatter={numFormatter} parser={numParser} onChange={(val) => setLine(l.key, { new_value: val })} style={{ width: 130 }} /> },
+    type === 'GIAO' && { title: 'ĐVT', width: 70, render: (_: any, l: any) => unitName(cardOf(l.asset_id)?.unit_id) },
+    type === 'GIAO' && { title: 'SL giao', width: 110, render: (_: any, l: any) => {
+      const c = cardOf(l.asset_id); const max = Number(c?.qty) || undefined
+      return <InputNumber value={l.qty ?? max} min={0.01} max={posted ? undefined : max} disabled={dis || !c} style={{ width: 100 }} onChange={(q) => setLine(l.key, { qty: q ?? undefined })} />
+    } },
     type === 'THU_HOI' && { title: 'Tình trạng khi thu', render: (_: any, l: any) => <Select value={l.condition ?? 'TOT'} disabled={dis} style={{ width: 110 }} onChange={(c) => setLine(l.key, { condition: c })} options={[{ value: 'TOT', label: 'Tốt' }, { value: 'HONG', label: 'Hỏng' }]} /> },
     type === 'HONG_MAT' && { title: 'Hỏng / mất *', render: (_: any, l: any) => <Select value={l.condition} disabled={dis} style={{ width: 110 }} onChange={(c) => setLine(l.key, { condition: c })} options={[{ value: 'HONG', label: 'Hỏng' }, { value: 'MAT', label: 'Mất' }]} /> },
-    type !== 'NHAN' && { title: 'Nguyên giá', align: 'right', render: (_: any, l: any) => fmtMoney(assets.find((a) => a.id === l.asset_id)?.original_value) },
+    type !== 'NHAN' && type !== 'GIAO' && { title: 'Nguyên giá', align: 'right', render: (_: any, l: any) => fmtMoney(cardOf(l.asset_id)?.original_value) },
     { title: 'Ghi chú', render: (_: any, l: any) => <Input value={l.note} disabled={dis} onChange={(e) => setLine(l.key, { note: e.target.value })} style={{ minWidth: 120 }} /> },
     { title: '', render: (_: any, l: any) => !dis && <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} /> },
   ].filter(Boolean)
@@ -102,7 +118,7 @@ export default function AssetVoucherForm() {
   if (!t) return <Alert type="error" message="Loại phiếu không hợp lệ" />
   return (
     <div className="panel">
-      <PageHeader title={v?.no ? `${t.label} ${v.no}` : `Phiếu ${t.label.toLowerCase()} mới`} sub={t.approval ? 'Cần Chỉ huy trưởng duyệt' : undefined} extra={<>
+      <PageHeader title={type === 'GIAO' ? (v?.no ? `Phiếu bàn giao ${v.no}` : 'Phiếu bàn giao tài sản, CCDC mới') : v?.no ? `${t.label} ${v.no}` : `Phiếu ${t.label.toLowerCase()} mới`} sub={t.approval ? 'Cần Chỉ huy trưởng duyệt' : undefined} extra={<>
         {v && <StatusTag status={v.status} />}
         {v && <VoucherActions rpcName="asset_action" record={v} module="asset" needsApproval={t.approval} onSave={editable ? save : undefined} onDone={load} />}
       </>} />
@@ -114,10 +130,14 @@ export default function AssetVoucherForm() {
       <div className="voucher-form" onKeyDownCapture={enterToNext((box) => { if (!dis) { addLine(); focusLastRow(box) } })}>
       <Form form={form} layout="vertical" disabled={dis}>
         <Row gutter={12}>
-          <Col xs={12} md={4}><Form.Item name="date" label="Ngày" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>
+          {type !== 'GIAO' && <Col xs={12} md={4}><Form.Item name="date" label="Ngày" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>}
           {type === 'NHAN' && <Col xs={12} md={6}><Form.Item name="source" label="Nơi đến từ"><AutoComplete options={['Tổng kho', 'Dự án khác', 'Mua mới'].map((value) => ({ value }))} /></Form.Item></Col>}
-          {type === 'GIAO' && <Col xs={24} md={8}><Form.Item name="holder" label="Người / tổ đội nhận *" rules={[{ required: true }]}>
-            <AutoComplete options={crews.filter((c) => c.active).map((c) => ({ value: c.name }))} filterOption /></Form.Item></Col>}
+          {type === 'GIAO' && <Col xs={24} md={8}><Form.Item name="holder" label="Người nhận" rules={[{ required: true, whitespace: true, message: 'Chọn hoặc gõ tên người nhận' }]}
+            extra="Chọn nhân sự trong danh sách, hoặc gõ tên + SĐT người ngoài (tổ đội thuê ngoài)">
+            <AutoComplete filterOption placeholder="Gõ tên để tìm"
+              options={[...profiles.filter((p) => p.active && p.full_name).map((p) => ({ value: p.full_name })), ...crews.filter((c) => c.active).map((c) => ({ value: c.name }))]} /></Form.Item></Col>}
+          {type === 'GIAO' && <Col xs={24} md={6}><Form.Item name="handed_at" label="Ngày giờ bàn giao" rules={[{ required: true, message: 'Chọn ngày giờ bàn giao' }]}>
+            <DatePicker showTime={{ format: 'HH:mm' }} format="DD/MM/YYYY HH:mm" style={{ width: '100%' }} /></Form.Item></Col>}
           {type === 'DIEU_CHUYEN' && <Col xs={24} md={8}><Form.Item name="to_project_id" label="Nơi đến *" rules={[{ required: true }]}>
             <Select options={[{ value: 'central', label: 'Tổng kho' }, ...allProjects.filter((p) => p.id !== projectId && p.active).map((p) => ({ value: p.id, label: `${p.code} – ${p.name}` }))]} /></Form.Item></Col>}
           {type === 'DIEU_CHUYEN' && <Col xs={12} md={6}><Form.Item name="carrier" label="Người vận chuyển"><Input /></Form.Item></Col>}

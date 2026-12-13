@@ -34,20 +34,28 @@ export const PO_STATUS: Record<string, { text: string; color: string }> = {
 export const PO_TYPES: Record<string, string> = { GOC: 'Gốc', BO_SUNG: 'Bổ sung', PHAT_SINH: 'Phát sinh' }
 
 export const ITEM_KINDS: Record<string, string> = { VT: 'Vật tư', CCDC: 'CCDC', TS: 'Tài sản' }
+// Loại thẻ ở Sổ tài sản & CCDC (v2.4)
+export const ASSET_KINDS: Record<string, string> = { TS: 'Tài sản cố định', CCDC: 'CCDC' }
+// Gợi ý nhóm tài sản / CCDC (gõ tự do được)
+export const ASSET_GROUPS = ['Máy thi công', 'Dụng cụ cầm tay', 'Thiết bị đo', 'Giàn giáo, cốp pha', 'Phương tiện vận tải', 'Thiết bị văn phòng']
 export const ITEM_CATS: Record<string, string> = { CHINH: 'VT chính', PHU: 'VT phụ' }
 
 export const ASSET_TYPES: Record<string, { label: string; approval: boolean }> = {
   NHAN: { label: 'Nhận về dự án', approval: false },
-  GIAO: { label: 'Giao sử dụng', approval: false },
+  GIAO: { label: 'Bàn giao', approval: false },
   THU_HOI: { label: 'Thu hồi', approval: false },
   DIEU_CHUYEN: { label: 'Điều chuyển đi', approval: false },
   HONG_MAT: { label: 'Báo hỏng / mất', approval: false },
 }
+// Tình trạng chọn tay ở Sổ ("Đang dùng" chỉ có qua phiếu bàn giao)
+export const ASSET_MANUAL_STATUS = ['TRONG_KHO', 'SUA_CHUA', 'HONG', 'MAT', 'THANH_LY']
 export const ASSET_STATUS: Record<string, { text: string; color: string }> = {
   TRONG_KHO: { text: 'Trong kho', color: 'default' },
-  DANG_DUNG: { text: 'Đang dùng', color: 'blue' },
-  HONG: { text: 'Hỏng', color: 'volcano' },
+  DANG_DUNG: { text: 'Đang dùng', color: 'green' },
+  SUA_CHUA: { text: 'Đang sửa chữa', color: 'gold' },
+  HONG: { text: 'Hỏng chờ xử lý', color: 'volcano' },
   MAT: { text: 'Mất', color: 'magenta' },
+  THANH_LY: { text: 'Thanh lý', color: 'default' },
   TREN_DUONG: { text: 'Trên đường', color: 'gold' },
   DA_DIEU_CHUYEN: { text: 'Đã điều chuyển', color: 'default' },
 }
@@ -68,7 +76,7 @@ export const MODULES: { key: string; label: string; acts: Act[]; note?: string }
   { key: 'zone', label: 'Dự án, vị trí, hạng mục', acts: ['view', 'edit'] },
   { key: 'po', label: 'Cấp vật tư (PO)', acts: ['view', 'edit', 'delete'] },
   { key: 'stock', label: 'Phiếu kho', acts: ['view', 'edit', 'delete'] },
-  { key: 'asset', label: 'CCDC & Tài sản', acts: ['view', 'edit', 'delete'], note: 'Sửa gồm cả cập nhật giá trị còn lại' },
+  { key: 'asset', label: 'CCDC & Tài sản', acts: ['view', 'edit', 'delete'], note: 'Gồm Sổ tài sản & CCDC và Phiếu bàn giao; Sửa gồm cả cập nhật giá trị còn lại' },
   { key: 'cash', label: 'Quỹ tiền mặt', acts: ['view', 'edit', 'delete'] },
   { key: 'progress', label: 'Tiến độ thi công', acts: ['view', 'edit', 'delete'], note: 'Xóa = sửa / xóa lần cập nhật đã nhập' },
   { key: 'report', label: 'Báo cáo', acts: ['view'], note: 'Sổ quỹ cần thêm quyền Xem ở Quỹ tiền mặt' },
