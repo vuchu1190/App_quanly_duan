@@ -1,0 +1,173 @@
+import { useState } from 'react'
+import { Alert, App as AntApp, Button, Modal, Space, Table, Tag, Upload } from 'antd'
+import { CloudUploadOutlined, DeleteOutlined, DownloadOutlined, SendOutlined } from '@ant-design/icons'
+import { downloadTemplate, readRows } from './lib/importer'
+import type { Checked, ImportDef } from './lib/importer'
+import { q, rpc, sb } from './lib/supabase'
+import { useApp } from './context'
+import { fmtDate } from './lib/format'
+
+// Tên phiếu trong thông báo: số phiếu, hoặc "Phiếu nháp dd/mm/yyyy" (phiếu kho Nháp chưa có số – v2.3)
+const vname = (r: any) => r.no || `Phiếu nháp ${fmtDate(r.date)}`
+
+// Nút "Nhập từ Excel": tải file mẫu → chọn file → xem trước, dòng lỗi tô đỏ → nhập các dòng hợp lệ (phiếu lưu Nháp)
+export function ImportButton({ def, onDone }: { def: ImportDef; onDone?: () => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button icon={<CloudUploadOutlined />} onClick={() => setOpen(true)}>Nhập từ Excel</Button>
+      {open && <ImportModal def={def} onClose={(done) => { setOpen(false); if (done) onDone?.() }} />}
+    </>
+  )
+}
+
+function ImportModal({ def, onClose }: { def: ImportDef; onClose: (done?: boolean) => void }) {
+  const { message, modal } = AntApp.useApp()
+  const [res, setRes] = useState<Checked[] | null>(null)
+  const [fileName, setFileName] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const load = async (file: File) => {
+    setBusy(true); setFileName(file.name)
+    try {
+      const rows = await readRows(file)
+      if (!rows.length) { message.warning('File không có dòng dữ liệu nào'); setRes(null); return }
+      const r = await def.check(rows)
+      // Một dòng của phiếu lỗi thì bỏ cả phiếu
+      const badGroups = new Set(r.filter((x) => x.group && (x.err || x.skip)).map((x) => x.group))
+      setRes(r.map((x) => (x.group && badGroups.has(x.group) && !x.err && !x.skip ? { ...x, err: 'Phiếu này có dòng lỗi, bỏ cả phiếu' } : x)))
+    } catch (e: any) { message.error('Không đọc được file: ' + e.message) } finally { setBusy(false) }
+  }
+  const good = (res || []).filter((x) => !x.err && !x.skip)
+  const bad = (res || []).filter((x) => x.err).length
+  const skipped = (res || []).filter((x) => x.skip).length
+
+  const commit = async () => {
+    setBusy(true)
+    try {
+      const msg = await def.commit(good)
+      modal.success({ title: 'Đã nhập xong', content: msg })
+      onClose(true)
+    } catch (e: any) { message.error(e.message) } finally { setBusy(false) }
+  }
+
+  return (
+    <Modal open width={980} title={def.title} onCancel={() => onClose()} maskClosable={false}
+      footer={<Space>
+        <Button onClick={() => onClose()}>Đóng</Button>
+        <Button type="primary" disabled={!good.length} loading={busy} onClick={commit}>Nhập {good.length} dòng hợp lệ</Button>
+      </Space>}>
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Button icon={<DownloadOutlined />} onClick={() => downloadTemplate(def)}>Tải file mẫu</Button>
+        <Upload accept=".xlsx,.xls,.csv" showUploadList={false} beforeUpload={(f) => { load(f); return false }}>
+          <Button type="primary" ghost loading={busy}>Chọn file Excel</Button>
+        </Upload>
+        {fileName && <span>{fileName}</span>}
+      </Space>
+      {!res && <Alert type="info" message="Điền dữ liệu theo file mẫu (cột có dấu * là bắt buộc), rồi chọn file. App kiểm tra từng dòng trước, chưa ghi gì cho tới khi anh/chị bấm Nhập." />}
+      {res && <>
+        <Alert style={{ marginBottom: 8 }} type={bad ? 'warning' : 'success'}
+          message={`${good.length} dòng hợp lệ · ${bad} dòng lỗi · ${skipped} dòng bỏ qua (đã có). Chỉ các dòng hợp lệ được nhập${def.title.includes('phiếu') || def.title.includes('PO') ? ', lưu ở trạng thái Nháp để kiểm tra trước khi ghi sổ' : ''}.`} />
+        <Table size="small" rowKey="n" dataSource={res} pagination={{ pageSize: 100, hideOnSinglePage: true }} scroll={{ y: 420 }}
+          rowClassName={(r) => (r.err ? 'row-error' : '')}
+          columns={[
+            { title: 'Dòng', dataIndex: 'n', width: 60 },
+            { title: 'Phiếu / nhóm', dataIndex: 'group', width: 110 },
+            { title: 'Nội dung', dataIndex: 'label' },
+            { title: 'Kết quả', width: 320, render: (_, r) => r.err ? <Tag color="red" style={{ whiteSpace: 'normal' }}>{r.err}</Tag>
+              : r.skip ? <Tag color="orange" style={{ whiteSpace: 'normal' }}>{r.skip}</Tag> : <Tag color="green">Hợp lệ</Tag> },
+          ]} />
+      </>}
+    </Modal>
+  )
+}
+
+// Gửi / ghi sổ hàng loạt các phiếu Nháp đang hiện trên danh sách. Phiếu cần duyệt sẽ chuyển sang Chờ duyệt.
+// Tích chọn nhiều phiếu để xóa (Space / ô tích, rồi F8 hoặc nút Xóa). DB chặn lại lần nữa (guard_voucher + RLS).
+//  Mặc định: Quản trị xóa phiếu Nháp / Đã hủy.
+//  Phiếu kho (v2.3): mọi người tích được, xóa được cả phiếu Đã ghi sổ (người lập hoặc Quản trị, tháng chưa khóa sổ);
+//  warn() trả về các cảnh báo (ví dụ tồn kho sẽ âm) để hiện trong hộp xác nhận.
+const DELETABLE = ['draft', 'cancelled']
+export function useBulkDelete(table: string, rows: any[], onDone: () => void,
+  opt: { statuses?: string[]; everyone?: boolean; warn?: (picked: any[]) => Promise<string[]> } = {}) {
+  const { isAdmin } = useApp()
+  const { modal } = AntApp.useApp()
+  const [keys, setKeys] = useState<any[]>([])
+  const [busy, setBusy] = useState(false)
+  const statuses = opt.statuses ?? DELETABLE
+  const enabled = isAdmin || !!opt.everyone
+  const picked = rows.filter((r) => keys.includes(r.id) && statuses.includes(r.status))
+  const run = async (list: any[]) => {
+    setBusy(true)
+    const fails: string[] = []
+    let ok = 0
+    for (const r of list) {
+      try {
+        const del = await q<any[]>(sb.from(table).delete().eq('id', r.id).select('id'))
+        if (del.length) ok++; else fails.push(`${vname(r)}: Bạn không có quyền xóa phiếu này (cần quyền Xóa, hoặc là người lập phiếu Nháp)`)
+      } catch (e: any) { fails.push(`${vname(r)}: ${e.message}`) }
+    }
+    setBusy(false); setKeys([]); onDone()
+    modal[fails.length ? 'warning' : 'success']({
+      title: `Đã xóa ${ok}/${list.length} phiếu`, width: 640,
+      content: fails.length ? <><p>Các phiếu chưa xóa được:</p><ul>{fails.map((f) => <li key={f}>{f}</li>)}</ul></> : undefined,
+    })
+  }
+  // Hỏi xác nhận rồi xóa. list: phiếu cần xóa (mặc định các phiếu đã tích)
+  const ask = async (list: any[] = picked) => {
+    list = list.filter((r) => statuses.includes(r.status))
+    if (!list.length || busy) return
+    const warns = opt.warn ? await opt.warn(list).catch(() => []) : []
+    const posted = list.filter((r) => r.status === 'posted').length
+    modal.confirm({
+      title: `Xóa ${list.length} phiếu?`, width: 560, okText: 'Xóa', okButtonProps: { danger: true }, cancelText: 'Thôi',
+      content: <>
+        <p style={{ margin: '4px 0' }}>{list.map(vname).join(', ')}</p>
+        {posted > 0 && <p style={{ margin: '4px 0' }}>Có {posted} phiếu Đã ghi sổ: tồn kho được tính lại ngay.</p>}
+        {warns.length > 0 && <Alert type="warning" showIcon style={{ margin: '8px 0' }} message="Sau khi xóa, tồn kho bị âm:" description={<ul style={{ margin: 0, paddingLeft: 18 }}>{warns.map((w) => <li key={w}>{w}</li>)}</ul>} />}
+        <b>Xóa xong không khôi phục được.</b> Nội dung phiếu vẫn lưu trong Nhật ký.
+      </>,
+      onOk: () => run(list),
+    })
+  }
+  if (!enabled) return { rowSelection: undefined, button: null, ask: () => {}, keys: [] as any[], toggle: () => {} }
+  const toggle = (r: any) => { if (statuses.includes(r.status)) setKeys((k) => (k.includes(r.id) ? k.filter((x) => x !== r.id) : [...k, r.id])) }
+  return {
+    rowSelection: {
+      selectedRowKeys: keys, onChange: setKeys, columnWidth: 36,
+      getCheckboxProps: (r: any) => ({ disabled: !statuses.includes(r.status), title: statuses.includes(r.status) ? '' : 'Phiếu ở trạng thái này không xóa được' }),
+    },
+    button: picked.length > 0 && <Button danger icon={<DeleteOutlined />} loading={busy} onClick={() => ask()}>Xóa đã chọn ({picked.length})</Button>,
+    ask, keys, toggle,
+  }
+}
+
+export function BulkSubmit({ rows, rpcName, action = 'submit', label = 'Ghi sổ các phiếu nháp', onDone }:
+  { rows: any[]; rpcName: string; action?: string; label?: string; onDone?: () => void }) {
+  const { modal } = AntApp.useApp()
+  const [busy, setBusy] = useState(false)
+  const drafts = rows.filter((r) => r.status === 'draft')
+  if (!drafts.length) return null
+  const run = async () => {
+    setBusy(true)
+    const fails: string[] = []
+    let ok = 0
+    for (const r of [...drafts].sort((a, b) => `${a.date}${a.no ?? ''}`.localeCompare(`${b.date}${b.no ?? ''}`))) {
+      try {
+        await rpc(rpcName, rpcName === 'po_action' ? { p_id: r.id, p_action: action } : { p_id: r.id, p_action: action, p_reason: null })
+        ok++
+      } catch (e: any) { fails.push(`${vname(r)}: ${e.message}`) }
+    }
+    setBusy(false); onDone?.()
+    modal[fails.length ? 'warning' : 'success']({
+      title: `Đã xử lý ${ok}/${drafts.length} phiếu`, width: 640,
+      content: fails.length ? <><p>Các phiếu chưa xử lý được (vẫn ở Nháp):</p><ul>{fails.map((f) => <li key={f}>{f}</li>)}</ul></> : rpcName === 'po_action' ? 'Các PO đã gửi đi.' : 'Phiếu cần duyệt đã chuyển sang Chờ duyệt.',
+    })
+  }
+  return (
+    <Button icon={<SendOutlined />} loading={busy} onClick={() => modal.confirm({
+      title: `${label} (${drafts.length} phiếu)?`, content: 'Làm lần lượt theo ngày. Phiếu cần Chỉ huy trưởng duyệt sẽ chuyển sang Chờ duyệt. Phiếu lỗi (ví dụ thiếu tồn) giữ nguyên ở Nháp và được liệt kê lại.',
+      onOk: run,
+    })}>{label} ({drafts.length})</Button>
+  )
+}

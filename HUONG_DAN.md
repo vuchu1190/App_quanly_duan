@@ -1,0 +1,142 @@
+# Web App Ban Thi công – Hướng dẫn cài đặt (bản MVP)
+
+App gồm 2 phần, giống một cửa hàng: **Supabase** là cái kho (lưu dữ liệu, ảnh, tài khoản đăng nhập), **web** là quầy bán hàng (màn hình mọi người dùng). Kho thuê sẵn trên mạng, quầy chạy trên máy anh/chị hoặc đưa lên mạng sau.
+
+## 1. Tạo kho dữ liệu Supabase (làm một lần, khoảng 10 phút)
+
+1. Vào https://supabase.com, đăng nhập (có thể bằng GitHub), bấm **New project**.
+   - Region: **Southeast Asia (Singapore)**.
+   - Database password: đặt mật khẩu mạnh và cất giữ (app không cần, chỉ để quản trị).
+2. Đợi dự án tạo xong, vào **SQL Editor → New query**:
+   - Mở file `supabase/migrations/001_schema.sql`, copy toàn bộ, dán vào, bấm **Run**.
+   - Làm tương tự lần lượt với `002_storage.sql`, `003_images_optional.sql`, `004_progress.sql`, `005_admin_users.sql`, `006_voucher_delete.sql`, `007_zone_tree.sql`, `008_drop_drawings.sql`, `009_voucher_rules.sql`, `010_permissions.sql`, `011_numbering.sql`, `012_no_approval.sql`. Mỗi file chỉ chạy **một lần**.
+3. Vào **Project Settings → API** (hoặc **Connect**), copy 2 giá trị:
+   - `Project URL` (dạng `https://xxxx.supabase.co`)
+   - `anon public` key (chuỗi dài bắt đầu bằng `eyJ...` hoặc `sb_publishable_...`). Khóa này được phép nằm trong web; dữ liệu đã được khóa theo quyền ở cơ sở dữ liệu.
+4. (Tùy chọn) **Authentication → Providers → Email**: tắt "Confirm email" nếu muốn người mới đăng ký là dùng được ngay, không cần bấm link xác nhận.
+5. **Chức năng tạo tài khoản (Edge Function)** – để Quản trị tạo tài khoản và đặt lại mật khẩu ngay trong app:
+   - **Edge Functions → Deploy a new function → Via Editor**, đặt tên đúng `admin-users`.
+   - Xóa code mẫu, dán toàn bộ file `supabase/functions/admin-users/index.ts`, bấm **Deploy**.
+   - Vào function vừa tạo → **Details/Settings**, tắt **Verify JWT with legacy secret** (hàm tự kiểm tra người gọi là Quản trị), bấm **Save**.
+   - Không cần dán khóa nào: Supabase tự cấp khóa bí mật cho function. Khóa này không bao giờ nằm trong web.
+6. **Authentication → Sign In / Providers**: tắt **Allow new users to sign up** (người ngoài không tự đăng ký được; chỉ Quản trị tạo tài khoản).
+7. **Authentication → URL Configuration** (để link "Quên mật khẩu" trong email mở đúng web): **Site URL** = `https://btc.thiensongroup.org`; **Redirect URLs** thêm `https://btc.thiensongroup.org` và `http://localhost:5173`. Lưu ý: dịch vụ gửi email mặc định của Supabase chỉ gửi được vài email mỗi giờ; cần nhiều hơn thì cấu hình SMTP riêng, hoặc nhờ Quản trị bấm **Đặt lại mật khẩu**.
+8. (Tùy chọn) **Authentication → Sessions**: chỉnh thời gian giữ đăng nhập (mặc định phiên tự gia hạn, CBKT không phải đăng nhập lại liên tục).
+
+## 2. Chạy web trên máy
+
+Cần Node.js 20 trở lên.
+
+```powershell
+cd D:\App_quanly_duan\web
+copy .env.example .env.local   # rồi mở .env.local, dán URL và anon key
+npm install
+npm run dev
+```
+
+Mở http://localhost:5173.
+
+## 3. Bắt đầu dùng
+
+1. **Tạo tài khoản Quản trị đầu tiên** trên Supabase: **Authentication → Users → Add user → Create new user**, nhập email + mật khẩu, tick **Auto Confirm User**. Tài khoản đầu tiên tự động là **Quản trị**. Đăng nhập web bằng tài khoản này.
+2. Quản trị vào **Danh mục → Dự án, vị trí, hạng mục → Thêm dự án**. Kho dự án được tạo tự động.
+3. Thêm vị trí và hạng mục, hoặc **Dán từ Excel** cả bảng một lần. Vị trí chia bao nhiêu cấp cũng được: hạ tầng chỉ cần Phân khu → Hạng mục; chung cư có thể Tháp → Tầng → Căn → Phòng → Hạng mục. Nhánh nào cần chia nhỏ thì bấm **Vị trí con**, không cần thì gắn hạng mục luôn. Nhiều tầng giống nhau: làm xong một tầng rồi bấm **Nhân bản** (ví dụ Tầng 05 → Tầng 06…30). Bấm **Tên các cấp** để đặt tên cột báo cáo (Tháp, Tầng, Khu / Căn, Phòng).
+4. Quản trị vào **Hệ thống → Người dùng → Tạo tài khoản**: nhập họ tên, email, mật khẩu tạm (có nút tạo ngẫu nhiên), tích **dự án được làm việc** và quyền **Xem / Sửa / Xóa** theo từng phân hệ (xem mục 4b). Bấm sao chép thông tin đăng nhập và gửi cho người dùng; lần đầu đăng nhập họ phải đổi mật khẩu riêng. Quên mật khẩu → Quản trị bấm **Đặt lại mật khẩu**.
+5. Nhập danh mục vật tư (**Danh mục → Vật tư, CCDC, tài sản**), tổ đội (**Danh mục khác**).
+6. Tồn kho ban đầu: Quản trị lập **Phiếu tồn đầu kỳ** (Kho dự án → Tất cả phiếu → Thêm). Tồn quỹ ban đầu: Thủ quỹ lập phiếu thu, nguồn "Tồn quỹ đầu kỳ".
+
+## 4. Quy tắc đã cài sẵn trong cơ sở dữ liệu
+
+Các quy tắc nằm ở tầng dữ liệu nên không ai lách được qua giao diện:
+
+- Mọi luân chuyển qua Kho dự án, 5 luồng, mỗi luồng một loại phiếu, số tự động theo mẫu ở Hệ thống → Đánh số phiếu (mặc định `12.26-NK-001`, cấp khi Ghi sổ, xem mục 4c):
+  1. Nhập kho dự án (Kho tổng → Kho dự án; PO không bắt buộc, hàng không gắn PO hiện ở nhóm "Ngoài PO" của báo cáo Tiến độ cấp hàng)
+  2. Xuất thi công (Kho dự án → khu thi công, bắt buộc phân khu + hạng mục + tổ đội)
+  3. Trả lại kho dự án (khu thi công → Kho dự án, kể cả hàng lỗi)
+  4. Trả kho tổng (Kho dự án → Kho tổng, trừ vào % cấp nếu gắn dòng PO)
+  5. Xuất hủy 
+- Xóa phiếu kho (từ v2.3): người lập hoặc Quản trị xóa được phiếu Nháp, Đã ghi sổ, Đã hủy (tích chọn rồi bấm F8). Phiếu Chờ duyệt phải Rút lại trước. Xóa xong không khôi phục, nội dung phiếu vẫn lưu trong Nhật ký. Xóa phiếu nhập có gắn PO thì % cấp của PO tự tính lại.
+- Tồn kho được phép âm (từ v2.3): ghi sổ / bỏ ghi / xóa phiếu làm tồn âm vẫn làm được, app hiện cảnh báo trước. Tồn quỹ tiền mặt vẫn không cho âm.
+- Tháng đã khóa sổ: không tạo, sửa, bỏ ghi sổ hay xóa phiếu nào có ngày trong tháng đó.
+- Vị trí / hạng mục: xóa được khi chưa có PO, phiếu, tiến độ; vị trí phải xóa hết vị trí con và hạng mục trước. Đã dùng thì tắt Đang dùng.
+- Vị trí nhiều cấp (tối đa 8 cấp): mã vị trí chỉ cần không trùng trong cùng vị trí cha; không tạo được vòng lặp cha – con. PO, phiếu, tiến độ luôn ghi vào một hạng mục; báo cáo cộng dồn lên các cấp trên. % tiến độ của một vị trí chỉ cộng hạng mục đơn vị m².
+- Không còn bước duyệt (từ v2.3): mọi phiếu (kể cả Trả kho tổng, Xuất hủy, phiếu chi vượt hạn mức, điều chuyển CCDC) ghi sổ ngay khi bấm Ghi sổ.
+- Khóa sổ theo tháng; mở khóa phải ghi lý do. Mọi thay đổi ghi vào nhật ký, không ai sửa / xóa được.
+
+## 4b. Phân quyền dạng tích (từ v2.3)
+
+Không còn vai trò theo chức vụ. Quản trị vào **Hệ thống → Người dùng & phân quyền → Phân quyền**, tích:
+
+- **Dự án được làm việc**: người dùng chỉ thấy dữ liệu các dự án này.
+- **Quyền theo phân hệ**: Danh mục · Dự án, vị trí, hạng mục · PO · Phiếu kho · CCDC & Tài sản · Quỹ tiền mặt · Tiến độ · Báo cáo · Khóa sổ · Hệ thống.
+  - **Xem**: thấy trên menu, xem dữ liệu. **Sửa**: thêm, sửa, ghi sổ / gửi duyệt. **Xóa**: xóa phiếu (người lập luôn xóa được phiếu Nháp của mình).
+  - Không có quyền Duyệt: **Sửa** gồm cả ghi sổ, bỏ ghi sổ, hủy phiếu (của mình và của người khác) và cập nhật giá trị còn lại CCDC.
+  - Tiến độ: Xóa = sửa / xóa lần cập nhật đã nhập.
+- Tích Sửa / Xóa tự tích Xem; bỏ Xem thì bỏ hết quyền của phân hệ đó.
+- Quản trị luôn toàn quyền. **Người dùng & phân quyền** chỉ Quản trị làm (tránh người dùng tự nâng quyền).
+- Khi chạy `010_permissions.sql` + `012_no_approval.sql`, vai trò cũ tự đổi sang dấu tích tương đương (ghi trong đầu file; Chỉ huy trưởng được thêm Sửa ở Phiếu kho, CCDC, Quỹ để vẫn bỏ ghi sổ được). Nên mở lại từng người để rà.
+
+## 4c. Đánh số phiếu kho (từ v2.3)
+
+- Mẫu: **Tháng + Ký hiệu + Số thứ tự**, ví dụ `12.26-NK-001`. Số thứ tự đếm lại mỗi tháng, mỗi dự án, mỗi loại phiếu. Hai dự án khác nhau có thể cùng số.
+- Sửa ở **Hệ thống → Đánh số phiếu** (cần quyền Sửa ở Hệ thống): kiểu tháng, dấu nối, số chữ số, ký hiệu từng loại phiếu.
+- Phiếu **Nháp chưa có số**; số được cấp khi Ghi sổ / Gửi duyệt. Bỏ ghi sổ vẫn giữ số.
+- **Đánh lại số**: chọn tháng + loại phiếu → Xem trước → Đánh lại số. Chỉ tháng chưa khóa sổ. Số cũ lưu ở phiếu ("Số cũ…") và trong Nhật ký. Phiếu giấy đã in vẫn mang số cũ.
+- Phiếu đã có số trước v2.3 (`NK-DA01-2026-0001`) giữ nguyên, trừ khi bấm Đánh lại số cho tháng đó. PO, phiếu CCDC, phiếu thu chi không đổi cách đánh số.
+
+## 4d. Phím tắt (từ v2.3)
+
+Dùng ở Danh mục, Dự án – vị trí, PO, Phiếu kho, CCDC, Quỹ, Đánh số phiếu, Khóa sổ. Thanh nút phía trên mỗi màn hình ghi sẵn phím.
+
+| Phím | Ở danh sách | Ở form phiếu |
+|---|---|---|
+| F1 | Xem phiếu đang chọn | — |
+| F2 | Mở phiếu đang chọn để sửa | Đưa con trỏ vào ô đầu |
+| F3 | — | Ghi: theo nút chọn **Ghi sổ** (mặc định với phiếu mới) hoặc **Nháp** |
+| F4 | Tạo mới (đang chọn phiếu Nháp → phiếu mới là Nháp, còn lại → Ghi sổ) | Tạo phiếu mới, kế thừa trạng thái của phiếu đang xem |
+| F5 | Hiện / ẩn bộ lọc | — |
+| F8 | Xóa các phiếu đã tích (chưa tích thì phiếu đang chọn) | Xóa phiếu đang xem |
+| F10 | Khóa / mở sổ tháng đang chọn (màn Khóa sổ) | — |
+| ↑ ↓ / Space / Enter | Chọn dòng / tích chọn / mở | Enter: sang ô tiếp theo, bôi chọn sẵn nội dung; ở ô cuối dòng vật tư thì thêm dòng |
+
+Trên laptop có phím Fn: bấm Fn + F1… nếu máy không nhận. Trên điện thoại không có phím F, vẫn bấm nút như thường.
+
+## 5. Kiểm tra quy tắc không cần Supabase
+
+```powershell
+cd D:\App_quanly_duan\supabase\test
+npm install
+npm test
+```
+
+Chạy toàn bộ quy tắc ghi sổ trên một PostgreSQL nhúng và in kết quả từng kiểm tra.
+
+## 6. Chưa có trong MVP (giai đoạn sau)
+
+Cập nhật tiến độ thi công, kiểm kê kho / CCDC / quỹ trên điện thoại, nhập danh mục từ file Excel, cài app lên màn hình điện thoại (PWA), mẫu in PO theo mẫu riêng của công ty.
+
+## 7. Bản chạy thật
+
+- Địa chỉ: https://btc.thiensongroup.org (Cloudflare Pages, dự án `btc-thienson`, địa chỉ gốc https://btc-thienson.pages.dev; tên miền trỏ bằng bản ghi CNAME `btc` → `btc-thienson.pages.dev` ở PA Việt Nam, trang quản lý https://access.pavietnam.vn → DNS). Chuyển từ Netlify sang ngày 08/12/2026 vì Netlify gói Free chỉ cho khoảng 20 lần deploy/tháng.
+- Dữ liệu: Supabase dự án `ban-thi-cong` (Singapore), tổ chức App_QTHT.
+- Thứ tự cập nhật: (1) chạy migration mới trên Supabase (nếu có) → (2) triển khai lại Edge Function (nếu có sửa) → (3) đưa web lên.
+- Cập nhật bản mới: `cd web`, `npm run build`, rồi vào Cloudflare → Workers & Pages → btc-thienson → **Create deployment**, tải thư mục `web/dist` (hoặc file zip của nó) lên → **Deploy**.
+- Hạn mức Cloudflare Pages gói Free: 500 lần deploy/tháng, truy cập và băng thông không giới hạn. Vẫn nên xem thử trên máy trước: `npm run build`, `npm run preview`, mở http://localhost:4173.
+- Dự phòng: site `btc-thienson` trên Netlify vẫn giữ (bản v2.2). Nếu Cloudflare trục trặc, sửa CNAME `btc` ở PA về `btc-thienson.netlify.app` là quay lại như cũ.
+
+## 8. Phiên bản
+
+Quy ước: mỗi lần đưa bản mới lên chạy thật là một phiên bản, đánh số tăng dần **v2.0 → v2.1 → v2.2…** (đổi lớn thì lên v3.0). Mỗi phiên bản được lưu trong git (commit + nhãn `v2.x`), nên luôn xem lại hoặc quay về được bản cũ:
+
+```powershell
+cd D:\App_quanly_duan
+git tag                 # danh sách phiên bản
+git checkout v2.0       # mở lại đúng code của v2.0 (quay về bản mới nhất: git checkout master)
+```
+
+| Phiên bản | Ngày | Nội dung chính |
+|---|---|---|
+| v2.0 | 04/12/2026 | Toàn bộ MVP + giai đoạn 2 (tiến độ, bản vẽ — bản vẽ đã bỏ ở v2.2). Thêm: Quản trị tạo tài khoản, đặt lại mật khẩu, bắt đổi mật khẩu lần đầu, nút Đổi mật khẩu, link Quên mật khẩu; tắt tự đăng ký (migration 005, Edge Function `admin-users`) |
+| v2.1 | 07/12/2026 | Vị trí nhiều cấp (Tháp → Tầng → Căn → Phòng, tùy biến từng nhánh), nhân bản tầng, tên các cấp; chọn hạng mục bằng một ô có đường dẫn; PO thêm hàng loạt theo hạng mục; báo cáo lọc theo nhánh vị trí, hạng mục xuyên tầng, "Xem đến cấp"; mọi báo cáo và danh sách sắp xếp được và kéo đổi độ rộng cột (migration 007) |
+| v2.2 | 07/12/2026 | Bỏ "Bản đồ tiến độ" và "Thiết lập bản vẽ"; thẻ "% thi công" ở Tổng quan mở báo cáo Tiến độ thi công (migration 008 xóa bảng bản vẽ) |
+| v2.3 | 13/12/2026 | Logo Thiên Sơn Stone Group, tên app "Quản lý Dự án", số phiên bản ở góc menu (lấy từ `web/package.json`); phím tắt F1–F10, Enter chuyển ô; nút Ghi sổ / Nháp ở form phiếu kho; PO không bắt buộc (nhóm "Ngoài PO"), cho phép tồn âm có cảnh báo, xóa được phiếu kho đã ghi sổ, tháng khóa sổ không xóa được phiếu (migration 009); phân quyền dạng tích thay vai trò, bỏ bước duyệt (migration 010, 012); đánh số phiếu kho theo tháng `12.26-NK-001`, cấp số khi ghi sổ, đánh lại số (migration 011); phím tắt cả ở CCDC, Quỹ, Dự án – vị trí |

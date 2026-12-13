@@ -1,0 +1,438 @@
+// Chạy thử toàn bộ quy tắc ghi sổ trên Postgres nhúng (PGlite), không cần Supabase.
+// Lệnh: cd supabase/test && npm install && npm test
+import { PGlite } from '@electric-sql/pglite'
+import { readFileSync } from 'node:fs'
+
+const db = new PGlite()
+const prelude = `
+create schema auth;
+create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}');
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+create role authenticated nologin; create role anon nologin;
+grant usage on schema public, auth to authenticated;
+alter default privileges in schema public grant all on tables to authenticated;
+alter default privileges in schema public grant all on sequences to authenticated;
+alter default privileges in schema public grant execute on functions to authenticated;
+`
+await db.exec(prelude)
+await db.exec(readFileSync(new URL('../migrations/001_schema.sql', import.meta.url), 'utf8'))
+await db.exec(readFileSync(new URL('../migrations/004_progress.sql', import.meta.url), 'utf8'))
+await db.exec(readFileSync(new URL('../migrations/005_admin_users.sql', import.meta.url), 'utf8'))
+await db.exec(readFileSync(new URL('../migrations/006_voucher_delete.sql', import.meta.url), 'utf8'))
+await db.exec(readFileSync(new URL('../migrations/007_zone_tree.sql', import.meta.url), 'utf8'))
+await db.exec(readFileSync(new URL('../migrations/008_drop_drawings.sql', import.meta.url), 'utf8'))
+await db.exec(readFileSync(new URL('../migrations/009_voucher_rules.sql', import.meta.url), 'utf8'))
+
+const U = {
+  admin: '00000000-0000-0000-0000-000000000001', qs: '00000000-0000-0000-0000-000000000002',
+  cbkt: '00000000-0000-0000-0000-000000000003', cht: '00000000-0000-0000-0000-000000000004',
+  tq: '00000000-0000-0000-0000-000000000005', kt: '00000000-0000-0000-0000-000000000006',
+  out: '00000000-0000-0000-0000-000000000007', cbkt2: '00000000-0000-0000-0000-000000000008',
+}
+for (const [k, id] of Object.entries(U)) await db.query(`insert into auth.users(id,email) values ($1,$2)`, [id, k + '@x.vn'])
+
+let pass = 0, fail = 0
+async function as(user, sql, params = []) {
+  await db.exec(`reset role; select set_config('request.jwt.claim.sub', '${U[user]}', false); set role authenticated;`)
+  try { return (await db.query(sql, params)).rows } finally { await db.exec('reset role') }
+}
+async function ok(name, fn) {
+  try { await fn(); pass++; console.log('  ✓', name) } catch (e) { fail++; console.log('  ✗', name, '→', e.message) }
+}
+async function throws(name, fn, re) {
+  try { await fn(); fail++; console.log('  ✗', name, '→ không báo lỗi') }
+  catch (e) { if (re && !re.test(e.message)) { fail++; console.log('  ✗', name, '→ lỗi khác:', e.message) } else { pass++; console.log('  ✓', name, '(' + e.message + ')') } }
+}
+const eq = (a, b, m) => { if (String(a) !== String(b)) throw new Error(`${m}: ${a} ≠ ${b}`) }
+const one = async (u, sql, p) => (await as(u, sql, p))[0]
+
+console.log('Thiết lập')
+let P, P2, VT, CC, Z, W, PO, POL, CREW, REASON, CAT
+await ok('Người đầu tiên là Quản trị', async () => eq((await one('admin', 'select is_admin from profiles where id=auth.uid()')).is_admin, true, 'admin'))
+await ok('Quản trị tạo dự án, tự có kho dự án', async () => {
+  P = (await one('admin', `insert into projects(code,name) values('DA01','Dự án 1') returning id`)).id
+  P2 = (await one('admin', `insert into projects(code,name) values('DA02','Dự án 2') returning id`)).id
+  eq((await one('admin', 'select count(*) c from warehouses where project_id=$1', [P])).c, 1, 'kho')
+})
+await ok('Gán vai trò', async () => {
+  for (const [u, r] of [['qs','QS'],['cbkt','CBKT'],['cht','CHT'],['tq','THU_QUY'],['kt','KE_TOAN']])
+    await as('admin', 'insert into project_roles values ($1,$2,$3)', [U[u], P, r])
+  await as('admin', 'insert into project_roles values ($1,$2,$3)', [U.cbkt2, P2, 'CBKT'])
+})
+// 010 + 011 chạy SAU khi đã có vai trò cũ → kiểm tra luôn việc chuyển vai trò sang dấu tích
+await db.exec(readFileSync(new URL('../migrations/010_permissions.sql', import.meta.url), 'utf8'))
+await db.exec(readFileSync(new URL('../migrations/011_numbering.sql', import.meta.url), 'utf8'))
+await db.exec(readFileSync(new URL('../migrations/012_no_approval.sql', import.meta.url), 'utf8'))
+const perm = async (u, m) => (await one('admin', 'select * from user_perms where user_id=$1 and module=$2', [U[u], m])) || {}
+await ok('010: vai trò cũ đã đổi sang dấu tích + dự án được làm việc', async () => {
+  const s = await perm('cbkt', 'stock'); eq(`${s.can_view}${s.can_edit}${s.can_delete}${s.can_approve}`, 'truetruetruefalse', 'CBKT phiếu kho')
+  const c = await perm('cht', 'stock'); eq(`${c.can_edit}${c.can_approve}`, 'truetrue', 'CHT phiếu kho (012 thêm Sửa)')
+  eq((await perm('qs', 'zone')).can_edit, true, 'QS vị trí'); eq((await perm('cbkt', 'zone')).can_edit, false, 'CBKT vị trí')
+  eq((await perm('tq', 'cash')).can_edit, true, 'Thủ quỹ'); eq((await perm('kt', 'asset')).can_approve, true, 'Kế toán CCDC')
+  eq((await one('admin', 'select count(*) c from user_projects where user_id=$1', [U.cbkt2])).c, 1, 'CBKT2 một dự án')
+  eq((await one('admin', `select count(*) c from pg_proc where pronamespace='public'::regnamespace and prosrc ~ 'has_(any_)?role\\(' and proname not in ('has_role','has_any_role','in_project')`)).c, 0, 'không còn hàm dùng vai trò cũ')
+})
+await ok('CBKT tạo nhanh vật tư và CCDC', async () => {
+  const m2 = (await one('cbkt', `select id from units where code='m2'`)).id
+  const cai = (await one('cbkt', `select id from units where code='cai'`)).id
+  VT = (await one('cbkt', `insert into items(kind,code,name,unit_id,category) values('VT','DA-GRA-20','Granite 20mm',$1,'CHINH') returning id`, [m2])).id
+  CC = (await one('cbkt', `insert into items(kind,code,name,unit_id) values('CCDC','MAY-CAT','Máy cắt đá',$1) returning id`, [cai])).id
+})
+await throws('Vật tư phải có phân loại', () => as('cbkt', `insert into items(kind,code,name,unit_id) values('VT','X1','X',(select id from units limit 1))`), /category/)
+await ok('QS tạo phân khu và hạng mục', async () => {
+  Z = (await one('qs', `insert into zones(project_id,code,name) values($1,'PK-01','Quảng trường trung tâm') returning id`, [P])).id
+  W = (await one('qs', `insert into work_items(zone_id,code,name,design_qty) values($1,'SAN','Sàn',100) returning id`, [Z])).id
+  CREW = (await one('cbkt', `insert into crews(code,name) values('TD1','Tổ đội 1') returning id`)).id
+  REASON = (await one('cbkt', `select id from cancel_reasons where code='VO-CAT'`)).id
+  CAT = (await one('tq', `select id from expense_categories where code='CPC-VPP'`)).id
+})
+
+console.log('PO')
+await ok('QS lập PO, số tự động, gửi Tổng kho', async () => {
+  const r = await one('qs', `insert into pos(project_id,basis) values($1,'Bóc KL rev01') returning id,no,source_wh_id`, [P])
+  PO = r.id; eq(r.no, 'PO-DA01-2026-0001', 'số PO'); if (!r.source_wh_id) throw new Error('chưa có kho cấp')
+  POL = (await one('qs', `insert into po_lines(po_id,zone_id,work_item_id,item_id,qty) values($1,$2,$3,$4,100) returning id`, [PO, Z, W, VT])).id
+  eq((await one('qs', `select po_action($1,'send') s`, [PO])).s, 'sent', 'trạng thái')
+})
+await throws('PO không chọn được CCDC', () => as('qs', `insert into po_lines(po_id,zone_id,work_item_id,item_id,qty) values($1,$2,$3,$4,1)`, [PO, Z, W, CC]), /chỉ chọn được vật tư/)
+await throws('CBKT không lập được PO', () => as('cbkt', `insert into pos(project_id,basis) values($1,'x')`, [P]), /row-level security/)
+
+console.log('Phiếu kho – 5 luồng')
+const WH = async () => (await one('admin', 'select warehouse_id w from projects where id=$1', [P])).w
+const bal = async () => Number((await one('cbkt', 'select coalesce(sum(qty),0) q from stock_balance where warehouse_id=$1 and item_id=$2', [await WH(), VT])).q)
+async function voucher(user, type, extra = {}, lines = [{ qty: 10 }]) {
+  const cols = ['project_id', 'type', 'warehouse_id', ...Object.keys(extra)]
+  const vals = [P, type, await WH(), ...Object.values(extra)]
+  const v = await one(user, `insert into stock_vouchers(${cols}) values(${cols.map((_, i) => '$' + (i + 1))}) returning id,no`, vals)
+  for (const l of lines) {
+    const lc = ['voucher_id', 'item_id', ...Object.keys(l)]
+    await as(user, `insert into stock_lines(${lc}) values(${lc.map((_, i) => '$' + (i + 1))})`, [v.id, VT, ...Object.values(l)])
+  }
+  return v
+}
+const act = async (u, fn, id, a, r = null) => (await one(u, `select ${fn}($1,$2,$3) s`, [id, a, r])).s
+let NK
+await ok('Luồng 1 – Nhập kho theo PO: ghi sổ ngay, PO chuyển Đang cấp', async () => {
+  NK = await voucher('cbkt', 'NK', { po_id: PO }, [{ qty: 100, po_line_id: POL }])
+  eq(NK.no, null, '011: phiếu Nháp chưa có số')
+  eq(await act('cbkt', 'stock_action', NK.id, 'submit'), 'posted', 'trạng thái')
+  eq((await one('cbkt', 'select no from stock_vouchers where id=$1', [NK.id])).no, (await one('admin', `select to_char(current_date,'MM.YY') || '-NK-001' x`)).x, '011: số cấp khi ghi sổ')
+  eq(await bal(), 100, 'tồn'); eq((await one('qs', 'select status from pos where id=$1', [PO])).status, 'done', 'PO đủ 100%')
+})
+await ok('009: Nhập kho không PO ghi sổ được; xóa phiếu đã ghi sổ thì tồn trả lại, có nhật ký', async () => {
+  const v = await voucher('cbkt', 'NK', {}, [{ qty: 7 }])
+  eq(await act('cbkt', 'stock_action', v.id, 'submit'), 'posted', 'ghi sổ'); eq(await bal(), 107, 'tồn sau nhập')
+  eq((await as('cbkt', 'delete from stock_vouchers where id=$1 returning id', [v.id])).length, 1, 'xóa phiếu ghi sổ')
+  eq(await bal(), 100, 'tồn sau xóa')
+  eq((await one('admin', `select count(*) c from audit_log where table_name='stock_vouchers' and action='delete' and record_id=$1`, [v.id])).c, 1, 'nhật ký xóa')
+})
+await throws('009: Nhập kho không chọn PO thì tự bỏ gắn dòng PO', async () => {
+  const v = await voucher('cbkt', 'NK', {}, [{ qty: 1, po_line_id: POL }]); await act('cbkt', 'stock_action', v.id, 'submit')
+  if ((await one('cbkt', 'select po_line_id from stock_lines where voucher_id=$1', [v.id])).po_line_id === null) {
+    await as('cbkt', 'delete from stock_vouchers where id=$1', [v.id]); throw new Error('không chọn PO thì bỏ gắn dòng PO')
+  }
+}, /bỏ gắn dòng PO/)
+await throws('Không sửa được phiếu đã ghi sổ', () => as('cbkt', `update stock_vouchers set description='x' where id=$1`, [NK.id]), /Chỉ sửa được phiếu Nháp/)
+await throws('Không sửa dòng phiếu đã ghi sổ', () => as('cbkt', `update stock_lines set qty=1 where voucher_id=$1`, [NK.id]), /không sửa được dòng/)
+await throws('Không tự đổi trạng thái bằng tay', async () => { const v = await voucher('cbkt', 'XK', { crew_id: CREW }); try { await as('cbkt', `update stock_vouchers set status='posted' where id=$1`, [v.id]) } finally { await as('cbkt', 'delete from stock_vouchers where id=$1', [v.id]) } }, /Nháp/)
+await ok('009: Xuất thi công quá tồn vẫn ghi sổ (tồn âm, web cảnh báo)', async () => {
+  const v = await voucher('cbkt', 'XK', { crew_id: CREW }, [{ qty: 150, zone_id: Z, work_item_id: W }])
+  eq(await act('cbkt', 'stock_action', v.id, 'submit'), 'posted', 'ghi sổ'); eq(await bal(), -50, 'tồn âm')
+  await as('cbkt', 'delete from stock_vouchers where id=$1', [v.id]); eq(await bal(), 100, 'xóa phiếu, tồn trở lại')
+})
+await throws('Luồng 2 – Xuất thi công thiếu phân khu/hạng mục bị chặn', async () => {
+  const v = await voucher('cbkt', 'XK', { crew_id: CREW }, [{ qty: 1 }]); await act('cbkt', 'stock_action', v.id, 'submit')
+}, /phân khu và hạng mục/)
+await ok('Luồng 2 – Xuất thi công 60', async () => {
+  const v = await voucher('cbkt', 'XK', { crew_id: CREW }, [{ qty: 60, zone_id: Z, work_item_id: W }])
+  eq(await act('cbkt', 'stock_action', v.id, 'submit'), 'posted', 'tt'); eq(await bal(), 40, 'tồn')
+})
+await ok('Luồng 3 – Trả lại kho dự án 10 (hàng lỗi)', async () => {
+  const v = await voucher('cbkt', 'TL', { crew_id: CREW }, [{ qty: 10, zone_id: Z, work_item_id: W }])
+  eq(await act('cbkt', 'stock_action', v.id, 'submit'), 'posted', 'tt'); eq(await bal(), 50, 'tồn')
+})
+let XH
+await ok('Luồng 5 – Xuất hủy ghi sổ ngay (012 bỏ duyệt), bỏ phân khu khỏi dòng', async () => {
+  XH = await voucher('cbkt', 'XH', { cancel_reason_id: REASON, images: ['a.jpg'] }, [{ qty: 5, zone_id: Z, work_item_id: W }])
+  eq(await act('cbkt', 'stock_action', XH.id, 'submit'), 'posted', 'ghi sổ ngay'); eq(await bal(), 45, 'tồn')
+  eq((await one('cbkt', 'select count(*) c from stock_lines where voucher_id=$1 and zone_id is null', [XH.id])).c, 1, 'dòng hủy không gắn phân khu')
+})
+await ok('Xuất hủy không ảnh vẫn ghi sổ được, đính ảnh sau', async () => {
+  const v = await voucher('cbkt', 'XH', { cancel_reason_id: REASON }, [{ qty: 0.01 }])
+  eq(await act('cbkt', 'stock_action', v.id, 'submit'), 'posted', 'ghi sổ')
+  await as('cbkt', `select add_images('stock_vouchers', $1, array['sau.jpg'])`, [v.id])
+  eq((await one('cbkt', 'select array_length(images,1) n from stock_vouchers where id=$1', [v.id])).n, 1, 'số ảnh')
+  await throws('  Người ngoài dự án không đính ảnh được', () => as('out', `select add_images('stock_vouchers', $1, array['x.jpg'])`, [v.id]), /dự án/)
+  eq(await act('cbkt', 'stock_action', v.id, 'cancel'), 'cancelled', 'hủy phiếu'); eq(await bal(), 45, 'hủy thì tồn trả lại')
+})
+await ok('Luồng 4 – Trả kho tổng 5: ghi sổ ngay, trừ % cấp', async () => {
+  const v = await voucher('cbkt', 'TT', { reason: 'Dư' }, [{ qty: 5, po_line_id: POL }])
+  eq(await act('cbkt', 'stock_action', v.id, 'submit'), 'posted', 'ghi sổ'); eq(await bal(), 40, 'tồn')
+  const p = await one('qs', 'select supplied from po_line_progress where id=$1', [POL]); eq(Number(p.supplied), 95, 'đã cấp')
+  eq((await one('qs', 'select status from pos where id=$1', [PO])).status, 'supplying', 'PO quay về Đang cấp')
+})
+await ok('009: Bỏ ghi phiếu nhập làm tồn âm vẫn được, ghi lại thì PO tính lại', async () => {
+  eq(await act('cht', 'stock_action', NK.id, 'unpost'), 'draft', 'bỏ ghi'); eq(await bal(), -60, 'tồn âm')
+  eq((await one('qs', 'select status from pos where id=$1', [PO])).status, 'sent', 'PO về Đã gửi')
+  eq(await act('cbkt', 'stock_action', NK.id, 'submit'), 'posted', 'ghi lại'); eq(await bal(), 40, 'tồn')
+  eq((await one('qs', 'select status from pos where id=$1', [PO])).status, 'supplying', 'PO Đang cấp')
+})
+await ok('009: Trả kho tổng không gắn PO vẫn ghi sổ được', async () => {
+  const v = await voucher('cbkt', 'TT', { reason: 'Dư lẻ' }, [{ qty: 1 }])
+  eq(await act('cbkt', 'stock_action', v.id, 'submit'), 'posted', 'ghi sổ')
+  await as('cbkt', 'delete from stock_vouchers where id=$1', [v.id]); eq(await bal(), 40, 'xóa xong tồn trả lại')
+})
+await throws('012: Không còn thao tác Duyệt', () => act('cht', 'stock_action', NK.id, 'approve'), /Chờ duyệt/)
+await ok('Người lập bỏ ghi phiếu xuất hủy (quyền Sửa)', async () => {
+  eq(await act('cbkt', 'stock_action', XH.id, 'unpost'), 'draft', 'bỏ ghi'); eq(await bal(), 45, 'tồn')
+})
+await throws('Người ngoài dự án không thấy phiếu', async () => { const r = await as('out', 'select * from stock_vouchers'); if (r.length === 0) throw new Error('không thấy (đúng)') }, /không thấy/)
+await throws('Tồn đầu kỳ chỉ Quản trị', () => voucher('cbkt', 'DK'), /Quản trị/)
+
+console.log('Quỹ tiền mặt')
+async function cash(type, amount, extra = {}) {
+  const cols = ['project_id', 'type', 'person', 'reason', 'amount', ...Object.keys(extra)]
+  return (await one('tq', `insert into cash_vouchers(${cols}) values(${cols.map((_, i) => '$' + (i + 1))}) returning id,no`, [P, type, 'Anh A', 'Lý do', amount, ...Object.values(extra)]))
+}
+await ok('Phiếu thu 10tr ghi sổ ngay', async () => { const v = await cash('PT', 10e6, { source: 'Tạm ứng từ công ty' }); eq(v.no, 'PT-DA01-2026-0001', 'số'); eq(await act('tq', 'cash_action', v.id, 'submit'), 'posted', 'tt') })
+await ok('Phiếu chi không ảnh vẫn ghi sổ, đính ảnh sau khi đã ghi sổ', async () => {
+  const v = await cash('PC', 1e6, { expense_category_id: CAT })
+  eq(await act('tq', 'cash_action', v.id, 'submit'), 'posted', 'ghi sổ')
+  await as('tq', `select add_images('cash_vouchers', $1, array['hd-sau.jpg'])`, [v.id])
+  eq((await one('tq', 'select array_length(images,1) n from cash_vouchers where id=$1', [v.id])).n, 1, 'số ảnh')
+  eq(await act('tq', 'cash_action', v.id, 'unpost'), 'draft', 'bỏ ghi để giữ số dư các bước sau')
+})
+await ok('Phiếu chi 6tr vượt hạn mức 5tr vẫn ghi sổ ngay (012 bỏ duyệt)', async () => {
+  const v = await cash('PC', 6e6, { expense_category_id: CAT, images: ['hd.jpg'] })
+  eq(await act('tq', 'cash_action', v.id, 'submit'), 'posted', 'ghi sổ')
+})
+await throws('Phiếu chi làm quỹ âm bị chặn', async () => { const v = await cash('PC', 4.5e6, { expense_category_id: CAT, images: ['x'] }); await act('tq', 'cash_action', v.id, 'submit') }, /âm/)
+await ok('Tồn quỹ 4tr', async () => eq(Number((await one('cht', 'select balance from cash_balance where project_id=$1', [P])).balance), 4e6, 'tồn quỹ'))
+await ok('CBKT không thấy quỹ', async () => eq((await as('cbkt', 'select * from cash_vouchers')).length, 0, 'số phiếu'))
+
+console.log('CCDC & tài sản')
+async function av(user, type, extra, lines, proj = P) {
+  const cols = ['project_id', 'type', ...Object.keys(extra)]
+  const v = await one(user, `insert into asset_vouchers(${cols}) values(${cols.map((_, i) => '$' + (i + 1))}) returning id`, [proj, type, ...Object.values(extra)])
+  for (const l of lines) { const lc = ['voucher_id', ...Object.keys(l)]; await as(user, `insert into asset_voucher_lines(${lc}) values(${lc.map((_, i) => '$' + (i + 1))})`, [v.id, ...Object.values(l)]) }
+  return v.id
+}
+let A
+const card = async () => one('admin', 'select * from assets where id=$1', [A])
+await ok('Nhận về: tạo thẻ mới', async () => {
+  const id = await av('cbkt', 'NHAN', { source: 'Mua mới' }, [{ new_item_id: CC, new_value: 12e6 }])
+  eq(await act('cbkt', 'asset_action', id, 'submit'), 'posted', 'tt')
+  A = (await one('cbkt', 'select id from assets limit 1')).id; const c = await card(); eq(c.status, 'TRONG_KHO', 'tt'); eq(c.code, 'CC-DA01-2026-0001', 'mã')
+})
+let THU
+await ok('Giao → Thu hồi hỏng → bỏ ghi thu hồi khôi phục', async () => {
+  await act('cbkt', 'asset_action', await av('cbkt', 'GIAO', { holder: 'Tổ đội 1' }, [{ asset_id: A }]), 'submit')
+  eq((await card()).status, 'DANG_DUNG', 'đang dùng')
+  THU = await av('cbkt', 'THU_HOI', {}, [{ asset_id: A, condition: 'HONG' }]); await act('cbkt', 'asset_action', THU, 'submit')
+  eq((await card()).status, 'HONG', 'hỏng')
+  await act('cbkt', 'asset_action', THU, 'unpost'); const c = await card(); eq(c.status, 'DANG_DUNG', 'khôi phục'); eq(c.holder, 'Tổ đội 1', 'người giữ')
+  await act('cbkt', 'asset_action', THU, 'submit')
+})
+await throws('CBKT không tự sửa tình trạng thẻ', () => as('cbkt', `update assets set status='TRONG_KHO' where id=$1`, [A]), /chỉ đổi qua phiếu/)
+await ok('Điều chuyển sang DA02: ghi sổ ngay → Trên đường → DA02 nhận về', async () => {
+  const id = await av('cbkt', 'DIEU_CHUYEN', { to_project_id: P2 }, [{ asset_id: A }])
+  eq(await act('cbkt', 'asset_action', id, 'submit'), 'posted', 'ghi sổ')
+  eq((await card()).status, 'TREN_DUONG', 'trên đường')
+  eq((await as('cbkt2', 'select id from assets')).length, 1, 'DA02 thấy thẻ đang đến')
+  const n = await av('cbkt2', 'NHAN', { source: 'Dự án khác' }, [{ asset_id: A }], P2)
+  eq(await act('cbkt2', 'asset_action', n, 'submit'), 'posted', 'nhận'); const c = await card(); eq(c.project_id, P2, 'dự án'); eq(c.status, 'TRONG_KHO', 'tt')
+  await throws('  Bỏ ghi phiếu cũ khi đã có phiếu sau bị chặn', () => act('cht', 'asset_action', THU, 'unpost'), /phiếu sau/)
+})
+await ok('Kế toán cập nhật giá trị còn lại (lưu lịch sử)', async () => {
+  await as('admin', 'select update_residual($1, 9000000, $2)', [A, 'Q4'])
+  eq(Number((await card()).residual_value), 9e6, 'gtcl')
+})
+
+console.log('Khóa sổ')
+await throws('Không khóa khi còn phiếu nháp', () => as('admin', `select lock_period($1, current_date, true)`, [P]), /Nháp/)
+await ok('Khóa tháng dự án 2 rồi chặn tạo phiếu', async () => {
+  await as('admin', `select lock_period($1, current_date, true)`, [P2])
+  await throws('  tạo phiếu trong kỳ khóa', () => av('cbkt2', 'GIAO', { holder: 'x' }, [], P2), /khóa sổ/)
+  await throws('  mở khóa phải ghi lý do', () => as('admin', `select lock_period($1, current_date, false)`, [P2]), /lý do/)
+  await as('admin', `select lock_period($1, current_date, false, 'Sửa sai')`, [P2])
+})
+await ok('Nhật ký có ghi thay đổi trạng thái', async () => {
+  const c = (await one('admin', `select count(*) c from audit_log where action like 'status:%'`)).c; if (Number(c) < 5) throw new Error('ít nhật ký: ' + c)
+})
+
+console.log('Tiến độ thi công')
+let W2, UPD
+await ok('CBKT nhập KL lũy kế, app tự tính %', async () => {
+  const r = await one('cbkt', `insert into progress_updates(project_id,zone_id,work_item_id,date,qty_done) values($1,$2,$3,current_date-1,40) returning id,pct`, [P, Z, W])
+  UPD = r.id; eq(Number(r.pct), 40, '%')
+  await as('cbkt', `insert into progress_updates(project_id,zone_id,work_item_id,qty_done) values($1,$2,$3,65)`, [P, Z, W])
+  eq(Number((await one('cbkt', 'select pct from work_item_progress where work_item_id=$1', [W])).pct), 65, '% mới nhất')
+})
+await throws('Hạng mục có KL thiết kế thì phải nhập KL', () => as('cbkt', `insert into progress_updates(project_id,zone_id,work_item_id,pct) values($1,$2,$3,50)`, [P, Z, W]), /khối lượng/)
+await ok('Hạng mục chưa có KL thiết kế: nhập % tay', async () => {
+  W2 = (await one('qs', `insert into work_items(zone_id,code,name) values($1,'BO','Bó vỉa') returning id`, [Z])).id
+  eq(Number((await one('cbkt', `insert into progress_updates(project_id,zone_id,work_item_id,pct) values($1,$2,$3,30) returning pct`, [P, Z, W2])).pct), 30, '%')
+})
+await throws('Hạng mục sai phân khu bị chặn', async () => {
+  const z2 = (await one('qs', `insert into zones(project_id,code,name) values($1,'PK-02','PK2') returning id`, [P])).id
+  await as('cbkt', `insert into progress_updates(project_id,zone_id,work_item_id,qty_done) values($1,$2,$3,1)`, [P, z2, W])
+}, /không thuộc phân khu/)
+await throws('Ngày tương lai bị chặn', () => as('cbkt', `insert into progress_updates(project_id,zone_id,work_item_id,date,qty_done) values($1,$2,$3,current_date+5,1)`, [P, Z, W]), /tương lai/)
+await throws('Người ngoài dự án không nhập được', () => as('cbkt2', `insert into progress_updates(project_id,zone_id,work_item_id,qty_done) values($1,$2,$3,1)`, [P, Z, W]), /row-level security/)
+await ok('CBKT không sửa, CHT sửa được; người nhập đính ảnh sau', async () => {
+  eq((await as('cbkt', `update progress_updates set qty_done=10 where id=$1 returning id`, [UPD])).length, 0, 'CBKT sửa')
+  eq(Number((await one('cht', `update progress_updates set qty_done=45 where id=$1 returning pct`, [UPD])).pct), 45, 'CHT sửa')
+  await as('cbkt', `select add_images('progress_updates', $1, array['tt.jpg'])`, [UPD])
+  eq((await one('cbkt', 'select images from progress_updates where id=$1', [UPD])).images.length, 1, 'ảnh')
+  await throws('  người ngoài không đính ảnh', () => as('out', `select add_images('progress_updates', $1, array['x.jpg'])`, [UPD]), /người nhập/)
+})
+await ok('Đã bỏ bảng bản vẽ (migration 008)', async () => {
+  eq((await one('admin', `select count(*) c from information_schema.tables where table_schema='public' and table_name in ('drawings','drawing_shapes')`)).c, 0, 'bảng bản vẽ còn lại')
+})
+
+console.log('Xóa phiếu')
+await ok('Người lập xóa được phiếu Nháp có dòng (dòng xóa theo)', async () => {
+  const v = await voucher('cbkt', 'XK', { crew_id: CREW }, [{ qty: 1, zone_id: Z, work_item_id: W }, { qty: 2, zone_id: Z, work_item_id: W }])
+  eq((await as('cbkt', 'delete from stock_vouchers where id=$1 returning id', [v.id])).length, 1, 'xóa phiếu')
+  eq((await one('admin', 'select count(*) c from stock_lines where voucher_id=$1', [v.id])).c, 0, 'dòng còn lại')
+})
+await ok('Vẫn không xóa lẻ dòng của phiếu đã ghi sổ', async () => {
+  const l = await one('admin', `select l.id from stock_lines l join stock_vouchers v on v.id=l.voucher_id where v.status='posted' limit 1`)
+  await throws('  xóa dòng phiếu đã ghi sổ', () => as('cbkt', 'delete from stock_lines where id=$1', [l.id]), /không ở trạng thái Nháp/)
+})
+await ok('Phiếu Đã hủy: người lập hoặc Quản trị xóa được, tồn kho không đổi', async () => {
+  const v = await voucher('cbkt', 'XK', { crew_id: CREW }, [{ qty: 1, zone_id: Z, work_item_id: W }])
+  eq(await act('cbkt', 'stock_action', v.id, 'cancel'), 'cancelled', 'hủy')
+  const before = await bal()
+  await throws('  người khác (không phải người lập) không xóa được', async () => { if (!(await as('cht', 'delete from stock_vouchers where id=$1 returning id', [v.id])).length) throw new Error('không xóa được (đúng)') }, /đúng/)
+  eq((await as('cbkt', 'delete from stock_vouchers where id=$1 returning id', [v.id])).length, 1, '009: người lập xóa phiếu đã hủy')
+  eq(await bal(), before, 'tồn kho')
+})
+await ok('009: Tháng đã khóa sổ thì không xóa được phiếu, kể cả Quản trị', async () => {
+  const wh2 = (await one('admin', 'select warehouse_id w from projects where id=$1', [P2])).w
+  const v = await one('cbkt2', `insert into stock_vouchers(project_id,type,warehouse_id) values($1,'NK',$2) returning id`, [P2, wh2])
+  await as('cbkt2', 'insert into stock_lines(voucher_id,item_id,qty) values($1,$2,3)', [v.id, VT])
+  eq(await act('cbkt2', 'stock_action', v.id, 'submit'), 'posted', 'ghi sổ')
+  await as('admin', `select lock_period($1, current_date, true)`, [P2])
+  await throws('  Quản trị xóa phiếu tháng đã khóa', () => as('admin', 'delete from stock_vouchers where id=$1', [v.id]), /khóa sổ/)
+  await throws('  bỏ ghi sổ tháng đã khóa', () => act('admin', 'stock_action', v.id, 'unpost'), /khóa sổ/)
+  await as('admin', `select lock_period($1, current_date, false, 'Thử xong')`, [P2])
+  eq((await as('cbkt2', 'delete from stock_vouchers where id=$1 returning id', [v.id])).length, 1, 'mở khóa rồi xóa được')
+})
+
+console.log('Phân quyền dạng tích (010)')
+await throws('QS (Phiếu kho chỉ Xem) không lập được phiếu kho', () => voucher('qs', 'XK', { crew_id: CREW }), /row-level security/)
+await ok('Bỏ dấu Sửa thì không bỏ ghi sổ phiếu người khác được; tích lại thì được', async () => {
+  const v = await voucher('cbkt', 'XH', { cancel_reason_id: REASON }, [{ qty: 1 }])
+  eq(await act('cbkt', 'stock_action', v.id, 'submit'), 'posted', 'ghi sổ')
+  eq((await perm('cht', 'stock')).can_edit, true, '012: người có Duyệt được tích thêm Sửa')
+  await as('admin', `update user_perms set can_edit=false where user_id=$1 and module='stock'`, [U.cht])
+  await throws('  CHT bỏ ghi khi không còn dấu Sửa', () => act('cht', 'stock_action', v.id, 'unpost'), /bỏ ghi sổ/)
+  await as('admin', `update user_perms set can_edit=true where user_id=$1 and module='stock'`, [U.cht])
+  eq(await act('cht', 'stock_action', v.id, 'unpost'), 'draft', 'bỏ ghi'); await as('cbkt', 'delete from stock_vouchers where id=$1', [v.id])
+})
+await ok('Bỏ dự án khỏi danh sách thì không thấy phiếu của dự án đó', async () => {
+  await as('admin', 'delete from user_projects where user_id=$1 and project_id=$2', [U.kt, P])
+  eq((await as('kt', 'select id from stock_vouchers where project_id=$1', [P])).length, 0, 'không thấy')
+  await as('admin', 'insert into user_projects values ($1,$2)', [U.kt, P])
+  if (!(await as('kt', 'select id from stock_vouchers where project_id=$1', [P])).length) throw new Error('thêm lại vẫn không thấy')
+})
+await throws('Người dùng thường không tự tích quyền cho mình', () => as('cbkt', `update user_perms set can_approve=true where user_id=auth.uid() and module='stock' returning 1`).then((r) => { if (!r.length) throw new Error('row-level security: không sửa được') }), /row-level security/)
+await ok('Người có quyền Sửa ở Khóa sổ khóa được (trước đây chỉ Quản trị)', async () => {
+  await throws('  CHT chưa có quyền Khóa sổ', () => as('cht', `select lock_period($1, current_date - 400, true)`, [P2]), /Khóa sổ/)
+})
+
+console.log('Đánh số phiếu (011)')
+const curNo = async (id) => (await one('admin', 'select no from stock_vouchers where id=$1', [id])).no
+const mmyy = (await one('admin', `select to_char(current_date,'MM.YY') x`)).x
+await ok('Số liên tục theo tháng; xóa phiếu tạo lỗ; Đánh lại số lấp lỗ, lưu số cũ', async () => {
+  const mk = async () => { const v = await voucher('cbkt', 'TL', { crew_id: CREW }, [{ qty: 1, zone_id: Z, work_item_id: W }]); await act('cbkt', 'stock_action', v.id, 'submit'); return v.id }
+  const a = await mk(), b = await mk(), c = await mk()
+  const nb = await curNo(b); await as('cbkt', 'delete from stock_vouchers where id=$1', [b])
+  const prev = await as('admin', `select * from renumber_stock($1, current_date, 'TL')`, [P])
+  eq(prev.length, (await one('admin', `select count(*) c from stock_vouchers where project_id=$1 and type='TL' and no is not null and date_trunc('month',date)=date_trunc('month',current_date)`, [P])).c, 'xem trước đủ phiếu')
+  const oldC = await curNo(c); eq(await curNo(a) < oldC, true, 'thứ tự')
+  await throws('  CBKT (không có quyền Hệ thống) không đánh lại số', () => as('cbkt', `select * from renumber_stock($1, current_date, 'TL', true)`, [P]), /Hệ thống/)
+  await as('admin', `select * from renumber_stock($1, current_date, 'TL', true)`, [P])
+  eq(await curNo(c), nb, 'phiếu sau lấp vào số đã xóa')
+  eq((await one('admin', 'select no_history from stock_vouchers where id=$1', [c])).no_history[0], oldC, 'lưu số cũ')
+  const d = await mk(); eq(await curNo(d), mmyy + '-TL-' + String(prev.length + 1).padStart(3, '0'), 'số tiếp theo sau khi đánh lại')
+})
+await ok('Đổi ký hiệu / mẫu số: phiếu ghi sổ sau đó dùng mẫu mới', async () => {
+  await throws('  Kế toán (Hệ thống chỉ Xem) không đổi được', async () => { if (!(await as('kt', `update numbering_settings set sep='/' returning id`)).length) throw new Error('row-level security') }, /row-level/)
+  await throws('  Ký hiệu có dấu cách bị chặn', () => as('admin', `update numbering_settings set codes = codes || '{"XK":"X K"}'`), /không hợp lệ/)
+  await as('admin', `update numbering_settings set sep='/', codes = codes || '{"XK":"xtc"}'`)
+  const v = await voucher('cbkt', 'XK', { crew_id: CREW }, [{ qty: 1, zone_id: Z, work_item_id: W }]); await act('cbkt', 'stock_action', v.id, 'submit')
+  eq((await curNo(v.id)).startsWith(mmyy + '/XTC/'), true, 'mẫu mới ' + (await curNo(v.id)))
+  await as('admin', `update numbering_settings set sep='-', codes = codes || '{"XK":"XK"}'`)
+})
+await throws('Không tự sửa số phiếu nháp', async () => { const v = await voucher('cbkt', 'XK', { crew_id: CREW }); try { await as('cbkt', `update stock_vouchers set no='X' where id=$1`, [v.id]) } finally { await as('cbkt', 'delete from stock_vouchers where id=$1', [v.id]) } }, /số phiếu/)
+await ok('Hai dự án cùng tháng được trùng số 001', async () => {
+  const wh2 = (await one('admin', 'select warehouse_id w from projects where id=$1', [P2])).w
+  const v = await one('cbkt2', `insert into stock_vouchers(project_id,type,warehouse_id) values($1,'NK',$2) returning id`, [P2, wh2])
+  await as('cbkt2', 'insert into stock_lines(voucher_id,item_id,qty) values($1,$2,1)', [v.id, VT])
+  await act('cbkt2', 'stock_action', v.id, 'submit')
+  await as('admin', `select * from renumber_stock($1, current_date, 'NK', true)`, [P2])
+  eq(await curNo(v.id), mmyy + '-NK-001', 'dự án 2'); eq(await curNo(NK.id), mmyy + '-NK-001', 'dự án 1 cũng 001')
+  await as('cbkt2', 'delete from stock_vouchers where id=$1', [v.id])
+})
+
+console.log('Tài khoản – bắt buộc đổi mật khẩu')
+await ok('Tài khoản mới mặc định không bị bắt đổi mật khẩu', async () => eq((await one('cbkt', 'select must_change_password m from profiles where id=auth.uid()')).m, false, 'cờ'))
+await ok('Quản trị bật cờ; người dùng đổi xong tự tắt được', async () => {
+  await as('admin', 'update profiles set must_change_password=true where id in ($1,$2)', [U.cbkt, U.qs])
+  await as('cbkt', 'select password_changed()')
+  eq((await one('admin', 'select must_change_password m from profiles where id=$1', [U.cbkt])).m, false, 'cờ CBKT')
+  eq((await one('admin', 'select must_change_password m from profiles where id=$1', [U.qs])).m, true, 'cờ QS không đổi')
+})
+await ok('Người dùng thường không tự sửa hồ sơ (kể cả cờ, quyền Quản trị)', async () => {
+  eq((await as('qs', 'update profiles set must_change_password=false, is_admin=true where id=auth.uid() returning id')).length, 0, 'số dòng sửa')
+  eq((await one('admin', 'select is_admin from profiles where id=$1', [U.qs])).is_admin, false, 'is_admin')
+})
+
+console.log('Cây vị trí nhiều cấp (007)')
+let T1, T05, CH01, WC1, SWC
+await ok('QS tạo Tháp › Tầng › Căn › Phòng, hạng mục gắn ở nhiều cấp', async () => {
+  T1 = (await one('qs', `insert into zones(project_id,code,name) values($1,'T1','Tháp 1') returning id`, [P])).id
+  T05 = (await one('qs', `insert into zones(project_id,parent_id,code,name) values($1,$2,'T05','Tầng 05') returning id`, [P, T1])).id
+  CH01 = (await one('qs', `insert into zones(project_id,parent_id,code,name) values($1,$2,'CH01','Căn 05-01') returning id`, [P, T05])).id
+  WC1 = (await one('qs', `insert into zones(project_id,parent_id,code,name) values($1,$2,'WC1','Nhà WC 1') returning id`, [P, CH01])).id
+  await as('qs', `insert into work_items(zone_id,code,name,design_qty) values($1,'SS','Sàn sảnh',320)`, [T1])
+  await as('qs', `insert into work_items(zone_id,code,name,design_qty) values($1,'SB','Sàn bếp',12.6)`, [CH01])
+  SWC = (await one('qs', `insert into work_items(zone_id,code,name,design_qty) values($1,'SWC','Sàn WC',4.8) returning id`, [WC1])).id
+})
+await ok('Cùng mã T05 ở Tháp khác được phép', async () => {
+  const t2 = (await one('qs', `insert into zones(project_id,code,name) values($1,'T2','Tháp 2') returning id`, [P])).id
+  await as('qs', `insert into zones(project_id,parent_id,code,name) values($1,$2,'T05','Tầng 05') returning id`, [P, t2])
+})
+await throws('Trùng mã trong cùng vị trí cha bị chặn', () => as('qs', `insert into zones(project_id,parent_id,code,name) values($1,$2,'T05','X')`, [P, T1]), /duplicate key/)
+await throws('Trùng mã vị trí cấp 1 vẫn bị chặn', () => as('qs', `insert into zones(project_id,code,name) values($1,'T1','X')`, [P]), /duplicate key/)
+await throws('Không tạo vòng lặp cha – con', () => as('qs', `update zones set parent_id=$1 where id=$2`, [WC1, T1]), /nhánh con/)
+await throws('Vị trí cha phải cùng dự án', () => as('admin', `insert into zones(project_id,parent_id,code,name) values($1,$2,'X','X')`, [P2, T1]), /cùng dự án/)
+await throws('CBKT không thêm được vị trí', () => as('cbkt', `insert into zones(project_id,parent_id,code,name) values($1,$2,'X','X')`, [P, T1]), /row-level security/)
+await ok('PO và tiến độ dùng hạng mục ở cấp sâu như cũ', async () => {
+  const po = (await one('qs', `insert into pos(project_id,basis) values($1,'Bóc KL WC') returning id`, [P])).id
+  await as('qs', `insert into po_lines(po_id,zone_id,work_item_id,item_id,qty) values($1,$2,$3,$4,5.04)`, [po, WC1, SWC, VT])
+  eq((await one('cbkt', `insert into progress_updates(project_id,zone_id,work_item_id,qty_done) values($1,$2,$3,2.4) returning pct`, [P, WC1, SWC])).pct, '50.00', '% hạng mục')
+})
+await throws('Tiến độ: hạng mục phải thuộc đúng vị trí', () => as('cbkt', `insert into progress_updates(project_id,zone_id,work_item_id,qty_done) values($1,$2,$3,1)`, [P, CH01, SWC]), /không thuộc/)
+await throws('Không xóa được vị trí còn vị trí con', () => as('qs', `delete from zones where id=$1`, [CH01]), /foreign key/)
+await ok('Nhân bản Tầng 05 → 06, 07: chép cây con, hạng mục, đổi tên căn', async () => {
+  const r = (await one('qs', `select zone_clone($1, $2::jsonb, true, '05') r`, [T05, JSON.stringify([{ code: 'T06', name: 'Tầng 06', repl: '06' }, { code: 'T07', name: 'Tầng 07', repl: '07' }])])).r
+  eq(r.zones, 6, 'số vị trí'); eq(r.work_items, 4, 'số hạng mục')
+  const c = await one('qs', `select c.name, w.design_qty from zones t join zones c on c.parent_id=t.id join work_items w on w.zone_id=c.id where t.parent_id=$1 and t.code='T06'`, [T1])
+  eq(c.name, 'Căn 06-01', 'tên căn'); eq(c.design_qty, '12.60', 'KL thiết kế')
+})
+await ok('Nhân bản lại lần nữa không tạo trùng', async () => {
+  const r = (await one('qs', `select zone_clone($1, $2::jsonb, true, '05') r`, [T05, JSON.stringify([{ code: 'T06', name: 'Tầng 06', repl: '06' }])])).r
+  eq(r.zones, 0, 'vị trí'); eq(r.work_items, 0, 'hạng mục')
+})
+await throws('CBKT không nhân bản được', () => as('cbkt', `select zone_clone($1, '[{"code":"T08","name":"Tầng 08"}]'::jsonb)`, [T05]), /không có quyền/)
+await ok('QS đặt tên các cấp; CBKT không được', async () => {
+  await as('qs', `select set_level_names($1, array['Tháp','Tầng','Khu / Căn','Phòng'])`, [P])
+  eq((await one('cbkt', `select level_names[2] n from projects where id=$1`, [P])).n, 'Tầng', 'tên cấp 2')
+  await throws('  CBKT đặt tên cấp', () => as('cbkt', `select set_level_names($1, array['X'])`, [P]), /không có quyền/)
+})
+
+console.log(`\n${pass} đạt, ${fail} lỗi`)
+process.exit(fail ? 1 : 0)

@@ -1,0 +1,96 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { App as AntApp, Button, DatePicker, Select, Space, Statistic, Typography } from 'antd'
+import { PlusOutlined } from '@ant-design/icons'
+import dayjs from 'dayjs'
+import { useApp, useLookups } from '../../context'
+import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable } from '../../components'
+import { BulkSubmit, ImportButton, useBulkDelete } from '../../importui'
+import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
+import { useImports } from '../../imports'
+import { STATUS } from '../../lib/constants'
+import { fmtDate, fmtMoney, toISO } from '../../lib/format'
+import { sb, q } from '../../lib/supabase'
+
+export default function CashList() {
+  const { projectId, perm } = useApp()
+  const { expenseCats, userName } = useLookups()
+  const { message } = AntApp.useApp()
+  const nav = useNavigate()
+  const [rows, setRows] = useState<any[]>([])
+  const [balance, setBalance] = useState(0)
+  const [range, setRange] = useState<any>([dayjs().startOf('month'), dayjs().endOf('month')])
+  const [type, setType] = useState<string>()
+  const [cat, setCat] = useState<string>()
+  const [status, setStatus] = useState<string>()
+  const [tick, setTick] = useState(0)
+  const [sel, setSel] = useState<any>(null)
+  const [showFilter, setShowFilter] = useState(false)
+  const imp = useImports()
+
+  useEffect(() => {
+    if (!projectId) return
+    let qq = sb.from('cash_vouchers').select('*').eq('project_id', projectId).order('date', { ascending: false }).order('no', { ascending: false })
+    if (range?.[0]) qq = qq.gte('date', toISO(range[0])).lte('date', toISO(range[1]))
+    q(qq).then(setRows).catch((e) => message.error(e.message))
+    q(sb.from('cash_balance').select('balance').eq('project_id', projectId)).then((r) => setBalance(Number(r[0]?.balance || 0)))
+  }, [projectId, range, tick])
+
+  const catName = (id: string) => expenseCats.find((c) => c.id === id)?.name
+  const data = useMemo(() => rows.filter((r) => (!type || r.type === type) && (!cat || r.expense_category_id === cat || expenseCats.find((c) => c.id === r.expense_category_id)?.parent_id === cat) && (!status || r.status === status)), [rows, type, cat, status, expenseCats])
+  const posted = data.filter((r) => r.status === 'posted')
+  const tThu = posted.filter((r) => r.type === 'PT').reduce((s, r) => s + Number(r.amount), 0)
+  const tChi = posted.filter((r) => r.type === 'PC').reduce((s, r) => s + Number(r.amount), 0)
+
+  const bulk = useBulkDelete('cash_vouchers', data, () => { setSel(null); setTick((x) => x + 1) }, { everyone: true })
+  const open = (r: any) => nav('/cash/' + r.id)
+  useRowKeys(data, sel?.id, { select: setSel, open, toggle: bulk.toggle })
+  if (!projectId) return <NoProject />
+  return (
+    <div className="panel">
+      <PageHeader title="Quỹ tiền mặt" sub="Mỗi dự án một quỹ BCH. Phiếu chi vượt hạn mức cần Chỉ huy trưởng duyệt; quỹ không bao giờ âm." extra={<>
+        {perm('cash', 'edit') && <><Button type="primary" icon={<PlusOutlined />} onClick={() => nav('/cash/new?type=PT')}>Phiếu thu</Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => nav('/cash/new?type=PC')}>Phiếu chi</Button>
+          <ImportButton def={imp.cash} onDone={() => setTick((x) => x + 1)} />
+          <BulkSubmit rows={data} rpcName="cash_action" onDone={() => setTick((x) => x + 1)} /></>}
+        <Button onClick={() => nav('/reports/cash')}>Sổ quỹ</Button>
+        <ExcelButton name="phieu-thu-chi" rows={data} cols={[{ title: 'Số phiếu', key: 'no' }, { title: 'Ngày', value: (r) => fmtDate(r.date) }, { title: 'Loại', value: (r) => (r.type === 'PT' ? 'Thu' : 'Chi') },
+          { title: 'Người nộp / nhận', key: 'person' }, { title: 'Lý do', key: 'reason' }, { title: 'Danh mục chi phí', value: (r) => catName(r.expense_category_id) },
+          { title: 'Số tiền', value: (r) => Number(r.amount) }, { title: 'Trạng thái', value: (r) => STATUS[r.status].text }]} />
+      </>} />
+      <Space size="large" style={{ marginBottom: 12 }} wrap>
+        <Statistic title="Tồn quỹ hiện tại" value={fmtMoney(balance)} suffix="đ" />
+        <Statistic title="Tổng thu (đã ghi sổ, trong kỳ lọc)" value={fmtMoney(tThu)} />
+        <Statistic title="Tổng chi (đã ghi sổ, trong kỳ lọc)" value={fmtMoney(tChi)} />
+      </Space>
+      <HotkeyBar actions={[
+        { k: 'F1', run: sel && (() => open(sel)) },
+        { k: 'F2', run: sel && (() => open(sel)) },
+        { k: 'F3', disabled: true, hint: 'Dùng trong form phiếu' },
+        { k: 'F4', run: perm('cash', 'edit') && (() => nav(`/cash/new?type=${sel?.type || 'PC'}&st=${sel?.status === 'draft' ? 'draft' : 'post'}`)), primary: true, hint: 'Phiếu mới cùng loại thu / chi với phiếu đang chọn (mặc định phiếu chi)' },
+        { k: 'F5', run: () => setShowFilter((x) => !x) },
+        { k: 'F8', run: (bulk.keys.length || sel) && (() => bulk.ask(bulk.keys.length ? undefined : [sel])), danger: true, label: bulk.keys.length ? `Xóa (${bulk.keys.length})` : undefined, hint: 'Xóa phiếu Nháp (Quản trị: thêm phiếu Đã hủy)' },
+      ]} />
+      {showFilter ? <div className="filters">
+        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} />
+        <Select allowClear placeholder="Loại" style={{ width: 110 }} value={type} onChange={setType} options={[{ value: 'PT', label: 'Thu' }, { value: 'PC', label: 'Chi' }]} />
+        <Select allowClear placeholder="Danh mục chi phí" style={{ width: 200 }} value={cat} onChange={setCat} options={expenseCats.map((c) => ({ value: c.id, label: (c.parent_id ? '— ' : '') + c.name }))} />
+        <Select allowClear placeholder="Trạng thái" style={{ width: 140 }} value={status} onChange={setStatus} options={Object.entries(STATUS).map(([value, s]) => ({ value, label: s.text }))} />
+      </div> : <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>Kỳ {range?.[0] ? `${fmtDate(range[0])} – ${fmtDate(range[1])}` : 'tất cả'} · bấm F5 để lọc</Typography.Text>}
+      <DataTable id="cash-list-1" rowKey="id" size="small" dataSource={data} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
+        onRow={(r) => ({ onClick: () => setSel(r), onDoubleClick: () => open(r), style: { cursor: 'pointer', background: r.id === sel?.id ? ROW_SELECTED_BG : undefined } })}
+        columns={[
+          { title: 'Số phiếu', dataIndex: 'no', render: (v, r) => <a onClick={() => nav('/cash/' + r.id)}>{v}</a> },
+          { title: 'Ngày', dataIndex: 'date', render: fmtDate },
+          { title: 'Loại', dataIndex: 'type', render: (v) => (v === 'PT' ? 'Thu' : 'Chi') },
+          { title: 'Người nộp / nhận', dataIndex: 'person' },
+          { title: 'Lý do', dataIndex: 'reason' },
+          { title: 'Danh mục chi phí', dataIndex: 'expense_category_id', render: catName },
+          { title: 'Số tiền', dataIndex: 'amount', align: 'right', render: (v, r) => <span style={{ color: r.type === 'PC' ? '#cf1322' : undefined }}>{fmtMoney(v)}</span> },
+          { title: 'Trạng thái', dataIndex: 'status', render: (v) => <StatusTag status={v} /> },
+          { title: 'Người lập', dataIndex: 'created_by', sortValue: (r: any) => userName(r.created_by), render: userName },
+        ]} />
+      <RowKeyHint />
+    </div>
+  )
+}
