@@ -82,7 +82,7 @@ function ImportModal({ def, onClose }: { def: ImportDef; onClose: (done?: boolea
   )
 }
 
-// Gửi / ghi sổ hàng loạt các phiếu Nháp đang hiện trên danh sách. Phiếu cần duyệt sẽ chuyển sang Chờ duyệt.
+// Gửi / ghi sổ hàng loạt các phiếu Nháp đang hiện trên danh sách (v2.3 bỏ bước duyệt: ghi sổ ngay).
 // Tích chọn nhiều phiếu để xóa (Space / ô tích, rồi F8 hoặc nút Xóa). DB chặn lại lần nữa (guard_voucher + RLS).
 //  Mặc định: Quản trị xóa phiếu Nháp / Đã hủy.
 //  Phiếu kho (v2.3): mọi người tích được, xóa được cả phiếu Đã ghi sổ (người lập hoặc Quản trị, tháng chưa khóa sổ);
@@ -161,12 +161,12 @@ export function BulkSubmit({ rows, rpcName, action = 'submit', label = 'Ghi sổ
     setBusy(false); onDone?.()
     modal[fails.length ? 'warning' : 'success']({
       title: `Đã xử lý ${ok}/${drafts.length} phiếu`, width: 640,
-      content: fails.length ? <><p>Các phiếu chưa xử lý được (vẫn ở Nháp):</p><ul>{fails.map((f) => <li key={f}>{f}</li>)}</ul></> : rpcName === 'po_action' ? 'Các PO đã gửi đi.' : 'Phiếu cần duyệt đã chuyển sang Chờ duyệt.',
+      content: fails.length ? <><p>Các phiếu chưa xử lý được (vẫn ở Nháp):</p><ul>{fails.map((f) => <li key={f}>{f}</li>)}</ul></> : rpcName === 'po_action' ? 'Các PO đã gửi đi.' : 'Các phiếu đã ghi sổ.',
     })
   }
   return (
     <Button icon={<SendOutlined />} loading={busy} onClick={() => modal.confirm({
-      title: `${label} (${drafts.length} phiếu)?`, content: 'Làm lần lượt theo ngày. Phiếu cần Chỉ huy trưởng duyệt sẽ chuyển sang Chờ duyệt. Phiếu lỗi (ví dụ thiếu tồn) giữ nguyên ở Nháp và được liệt kê lại.',
+      title: `${label} (${drafts.length} phiếu)?`, content: 'Làm lần lượt theo ngày, ghi sổ ngay. Phiếu lỗi (ví dụ tháng đã khóa sổ, thiếu thông tin) giữ nguyên ở Nháp và được liệt kê lại.',
       onOk: run,
     })}>{label} ({drafts.length})</Button>
   )

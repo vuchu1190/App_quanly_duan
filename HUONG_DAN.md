@@ -41,9 +41,9 @@ Mở http://localhost:5173.
 1. **Tạo tài khoản Quản trị đầu tiên** trên Supabase: **Authentication → Users → Add user → Create new user**, nhập email + mật khẩu, tick **Auto Confirm User**. Tài khoản đầu tiên tự động là **Quản trị**. Đăng nhập web bằng tài khoản này.
 2. Quản trị vào **Danh mục → Dự án, vị trí, hạng mục → Thêm dự án**. Kho dự án được tạo tự động.
 3. Thêm vị trí và hạng mục, hoặc **Dán từ Excel** cả bảng một lần. Vị trí chia bao nhiêu cấp cũng được: hạ tầng chỉ cần Phân khu → Hạng mục; chung cư có thể Tháp → Tầng → Căn → Phòng → Hạng mục. Nhánh nào cần chia nhỏ thì bấm **Vị trí con**, không cần thì gắn hạng mục luôn. Nhiều tầng giống nhau: làm xong một tầng rồi bấm **Nhân bản** (ví dụ Tầng 05 → Tầng 06…30). Bấm **Tên các cấp** để đặt tên cột báo cáo (Tháp, Tầng, Khu / Căn, Phòng).
-4. Quản trị vào **Hệ thống → Người dùng → Tạo tài khoản**: nhập họ tên, email, mật khẩu tạm (có nút tạo ngẫu nhiên), tích **dự án được làm việc** và quyền **Xem / Sửa / Xóa** theo từng phân hệ (xem mục 4b). Bấm sao chép thông tin đăng nhập và gửi cho người dùng; lần đầu đăng nhập họ phải đổi mật khẩu riêng. Quên mật khẩu → Quản trị bấm **Đặt lại mật khẩu**.
+4. Quản trị vào **Hệ thống → Người dùng & phân quyền → Tạo tài khoản**: nhập họ tên, email, mật khẩu tạm (có nút tạo ngẫu nhiên), tích **dự án được làm việc** và quyền **Xem / Sửa / Xóa** theo từng phân hệ (xem mục 4b). Bấm sao chép thông tin đăng nhập và gửi cho người dùng; lần đầu đăng nhập họ phải đổi mật khẩu riêng. Quên mật khẩu → Quản trị bấm **Đặt lại mật khẩu**.
 5. Nhập danh mục vật tư (**Danh mục → Danh mục vật tư**), tổ đội (**Danh mục khác**). CCDC, tài sản nhập ở **Tài sản & CCDC → Sổ tài sản & CCDC** (từng thẻ hoặc Nhập từ Excel).
-6. Tồn kho ban đầu: Quản trị lập **Phiếu tồn đầu kỳ** (Kho dự án → Tất cả phiếu → Thêm). Tồn quỹ ban đầu: Thủ quỹ lập phiếu thu, nguồn "Tồn quỹ đầu kỳ".
+6. Tồn kho ban đầu: Quản trị lập **Phiếu tồn đầu kỳ** (Kho dự án → Tất cả phiếu → Thêm). Tồn quỹ ban đầu: người có quyền Sửa ở Quỹ tiền mặt lập phiếu thu, nguồn "Tồn quỹ đầu kỳ".
 
 ## 4. Quy tắc đã cài sẵn trong cơ sở dữ liệu
 
@@ -55,7 +55,7 @@ Các quy tắc nằm ở tầng dữ liệu nên không ai lách được qua gi
   3. Trả lại kho dự án (khu thi công → Kho dự án, kể cả hàng lỗi)
   4. Trả kho tổng (Kho dự án → Kho tổng, trừ vào % cấp nếu gắn dòng PO)
   5. Xuất hủy 
-- Xóa phiếu kho (từ v2.3): người lập hoặc Quản trị xóa được phiếu Nháp, Đã ghi sổ, Đã hủy (tích chọn rồi bấm F8). Phiếu Chờ duyệt phải Rút lại trước. Xóa xong không khôi phục, nội dung phiếu vẫn lưu trong Nhật ký. Xóa phiếu nhập có gắn PO thì % cấp của PO tự tính lại.
+- Xóa phiếu kho (từ v2.3): người lập hoặc Quản trị xóa được phiếu Nháp, Đã ghi sổ, Đã hủy (tích chọn rồi bấm F8). Xóa xong không khôi phục, nội dung phiếu vẫn lưu trong Nhật ký. Xóa phiếu nhập có gắn PO thì % cấp của PO tự tính lại.
 - Tồn kho được phép âm (từ v2.3): ghi sổ / bỏ ghi / xóa phiếu làm tồn âm vẫn làm được, app hiện cảnh báo trước. Tồn quỹ tiền mặt vẫn không cho âm.
 - Tháng đã khóa sổ: không tạo, sửa, bỏ ghi sổ hay xóa phiếu nào có ngày trong tháng đó.
 - Vị trí / hạng mục: xóa được khi chưa có PO, phiếu, tiến độ; vị trí phải xóa hết vị trí con và hạng mục trước. Đã dùng thì tắt Đang dùng.
@@ -77,7 +77,7 @@ Không còn vai trò theo chức vụ. Quản trị vào **Hệ thống → Ngư
 
 - **Dự án được làm việc**: người dùng chỉ thấy dữ liệu các dự án này.
 - **Quyền theo phân hệ**: Danh mục · Dự án, vị trí, hạng mục · PO · Phiếu kho · CCDC & Tài sản (gồm Sổ và Phiếu bàn giao) · Quỹ tiền mặt · Tiến độ · Báo cáo · Khóa sổ · Hệ thống.
-  - **Xem**: thấy trên menu, xem dữ liệu. **Sửa**: thêm, sửa, ghi sổ / gửi duyệt. **Xóa**: xóa phiếu (người lập luôn xóa được phiếu Nháp của mình).
+  - **Xem**: thấy trên menu, xem dữ liệu. **Sửa**: thêm, sửa, ghi sổ. **Xóa**: xóa phiếu (người lập luôn xóa được phiếu Nháp của mình).
   - Không có quyền Duyệt: **Sửa** gồm cả ghi sổ, bỏ ghi sổ, hủy phiếu (của mình và của người khác) và cập nhật giá trị còn lại CCDC.
   - Tiến độ: Xóa = sửa / xóa lần cập nhật đã nhập.
 - Tích Sửa / Xóa tự tích Xem; bỏ Xem thì bỏ hết quyền của phân hệ đó.
@@ -88,7 +88,7 @@ Không còn vai trò theo chức vụ. Quản trị vào **Hệ thống → Ngư
 
 - Mẫu: **Tháng + Ký hiệu + Số thứ tự**, ví dụ `12.26-NK-001`. Số thứ tự đếm lại mỗi tháng, mỗi dự án, mỗi loại phiếu. Hai dự án khác nhau có thể cùng số.
 - Sửa ở **Hệ thống → Đánh số phiếu** (cần quyền Sửa ở Hệ thống): kiểu tháng, dấu nối, số chữ số, ký hiệu từng loại phiếu.
-- Phiếu **Nháp chưa có số**; số được cấp khi Ghi sổ / Gửi duyệt. Bỏ ghi sổ vẫn giữ số.
+- Phiếu **Nháp chưa có số**; số được cấp khi Ghi sổ. Bỏ ghi sổ vẫn giữ số.
 - **Đánh lại số**: chọn tháng + loại phiếu → Xem trước → Đánh lại số. Chỉ tháng chưa khóa sổ. Số cũ lưu ở phiếu ("Số cũ…") và trong Nhật ký. Phiếu giấy đã in vẫn mang số cũ.
 - Phiếu đã có số trước v2.3 (`NK-DA01-2026-0001`) giữ nguyên, trừ khi bấm Đánh lại số cho tháng đó. PO, phiếu CCDC, phiếu thu chi không đổi cách đánh số.
 
@@ -121,7 +121,7 @@ Chạy toàn bộ quy tắc ghi sổ trên một PostgreSQL nhúng và in kết 
 
 ## 6. Chưa có trong MVP (giai đoạn sau)
 
-Cập nhật tiến độ thi công, kiểm kê kho / CCDC / quỹ trên điện thoại, nhập danh mục từ file Excel, cài app lên màn hình điện thoại (PWA), mẫu in PO theo mẫu riêng của công ty.
+Kiểm kê kho / CCDC / quỹ trên điện thoại, cài app lên màn hình điện thoại (PWA), mẫu in PO theo mẫu riêng của công ty.
 
 ## 7. Bản chạy thật
 
@@ -130,17 +130,21 @@ Cập nhật tiến độ thi công, kiểm kê kho / CCDC / quỹ trên điện
 - Thứ tự cập nhật: (1) chạy migration mới trên Supabase (nếu có) → (2) triển khai lại Edge Function (nếu có sửa) → (3) đưa web lên.
 - Cập nhật bản mới: `cd web`, `npm run build`, rồi vào Cloudflare → Workers & Pages → btc-thienson → **Create deployment**, tải thư mục `web/dist` (hoặc file zip của nó) lên → **Deploy**.
 - Hạn mức Cloudflare Pages gói Free: 500 lần deploy/tháng, truy cập và băng thông không giới hạn. Vẫn nên xem thử trên máy trước: `npm run build`, `npm run preview`, mở http://localhost:4173.
-- Dự phòng: site `btc-thienson` trên Netlify vẫn giữ (bản v2.2). Nếu Cloudflare trục trặc, sửa CNAME `btc` ở PA về `btc-thienson.netlify.app` là quay lại như cũ.
+- **Không dùng Netlify để dự phòng.** Site `btc-thienson` trên Netlify còn chạy bản v2.2, không hợp với cơ sở dữ liệu đã chạy migration 009–013 (phân quyền, đánh số, bỏ duyệt, Sổ tài sản). Không trỏ CNAME `btc` về `btc-thienson.netlify.app`. Cloudflare trục trặc thì báo người phụ trách, không chuyển sang bản cũ.
 
 ## 8. Phiên bản
+
+Code gốc: GitHub `vuchu1190/App_quanly_duan`, nhánh `main`. Lấy bản mới nhất về máy: `cd D:\App_quanly_duan` rồi `git pull`.
 
 Quy ước: mỗi lần đưa bản mới lên chạy thật là một phiên bản, đánh số tăng dần **v2.0 → v2.1 → v2.2…** (đổi lớn thì lên v3.0). Mỗi phiên bản được lưu trong git (commit + nhãn `v2.x`), nên luôn xem lại hoặc quay về được bản cũ:
 
 ```powershell
 cd D:\App_quanly_duan
 git tag                 # danh sách phiên bản
-git checkout v2.0       # mở lại đúng code của v2.0 (quay về bản mới nhất: git checkout master)
+git checkout v2.4       # mở lại đúng code của v2.4 (quay về bản mới nhất: git checkout main)
 ```
+
+Bản v2.0–v2.2 có lịch sử git riêng (trước khi đưa code lên GitHub): nhãn `v2.0`, `v2.1`, `v2.2` và nhánh `ban-cu-v2.2` chỉ có trên máy D:\App_quanly_duan. Bản v2.3 không có nhãn riêng (gộp vào commit đầu trên GitHub).
 
 | Phiên bản | Ngày | Nội dung chính |
 |---|---|---|

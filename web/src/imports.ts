@@ -163,7 +163,7 @@ export function useImports() {
       'Loại phiếu: NK (nhập kho dự án), XK (xuất thi công), TL (thi công trả lại kho dự án), TT (trả kho tổng), XH (xuất hủy), DK (tồn đầu kỳ, chỉ Quản trị).',
       'NK, TT: bắt buộc Số PO (PO đã gửi). Nếu PO có nhiều dòng cùng vật tư thì ghi thêm Mã phân khu + Mã hạng mục để biết trừ dòng nào.',
       'XK, TL: bắt buộc Mã tổ đội, Mã phân khu, Mã hạng mục. XH: bắt buộc Mã lý do hủy (VO-VC, VO-CAT, SAI-MAU, THIEU-KK, KHAC). TT: bắt buộc Lý do trả kho tổng.',
-      'Mọi phiếu được lưu Nháp. Ảnh đính kèm sau. Kiểm tra xong bấm "Ghi sổ các phiếu nháp" trên danh sách; app vẫn chặn âm kho và chuyển phiếu cần duyệt sang Chờ duyệt.'],
+      'Mọi phiếu được lưu Nháp. Ảnh đính kèm sau. Kiểm tra xong bấm "Ghi sổ các phiếu nháp" trên danh sách; phiếu làm tồn kho âm vẫn ghi sổ được (xem cảnh báo trước khi ghi).'],
     check: async (rows) => {
       const pos = projectId ? await fetchAll(() => sb.from('pos').select('id, no, status, po_lines(id, item_id, zone_id, work_item_id)').eq('project_id', projectId)) : []
       const head = new Map<string, Row>(); rows.forEach((r) => { const k = txt(r['Số phiếu tạm']); if (k && !head.has(k)) head.set(k, r) })

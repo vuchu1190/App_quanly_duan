@@ -38,7 +38,7 @@ export default function Locks() {
   if (!projectId) return <NoProject />
   return (
     <div className="panel">
-      <PageHeader title="Khóa sổ" sub={`${project?.name} · Khóa tháng: app kiểm tra còn phiếu Nháp / Chờ duyệt trong tháng không`} />
+      <PageHeader title="Khóa sổ" sub={`${project?.name} · Khóa tháng: app kiểm tra còn phiếu Nháp trong tháng không`} />
       <HotkeyBar actions={[{ k: 'F10', run: canLock && cur && (() => flip(cur)), primary: true, label: cur?.locked ? 'Mở khóa sổ' : 'Khóa sổ',
         hint: cur ? `Đổi trạng thái tháng ${dayjs(cur.month).format('MM/YYYY')}` : 'Chọn một tháng trước (bấm vào dòng hoặc ↑ ↓)' }]}
         extra={<span className="key-hint" style={{ marginTop: 0, alignSelf: 'center' }}><span><span className="kbd">↑</span> <span className="kbd">↓</span> chọn tháng</span><span><span className="kbd">F10</span> / <span className="kbd">Enter</span> khóa ↔ mở</span></span>} />

@@ -21,7 +21,8 @@ Tìm hiểu → Xác nhận → Mockup (nếu có màn hình mới) → Đề xu
 # NGUYÊN TẮC
 - KISS – YAGNI – DRY; tái dùng component/mẫu đã có, màn hình cùng loại phải cùng giao diện và cách thao tác.
 - Một nguồn sự thật: danh mục nhập một nơi, nơi khác tham chiếu.
-- Mọi phân quyền chặn ở DB, không chỉ ẩn nút. Tính năng mới nêu rõ ai xem/sửa/duyệt.
+- Mọi phân quyền chặn ở DB, không chỉ ẩn nút. Tính năng mới nêu rõ ai xem / sửa / xóa, ở phân hệ nào (không còn bước duyệt từ v2.3).
+- Không phá luật ghi sổ: xóa phiếu chỉ theo quy tắc ở HUONG_DAN mục 4 (Nhật ký lưu nội dung, tháng khóa sổ không xóa). Danh mục, thẻ tài sản đã dùng thì chuyển Ngừng dùng / Thanh lý, không xóa.
 - DB: không sửa migration cũ, thêm file mới; nêu cách chuyển dữ liệu cũ và cách quay lại.
 - Không đưa `service_role` key vào web, không commit `.env*`.
 - Số liệu: tiền hiển thị 1.234.567 (không số lẻ, làm tròn từng dòng rồi cộng); KL tối đa 2 số lẻ, luôn ghi đơn vị; ngày dd/mm/yyyy.
@@ -30,4 +31,4 @@ Tìm hiểu → Xác nhận → Mockup (nếu có màn hình mới) → Đề xu
 
 # GIAO TIẾP
 - Tiếng Việt, ngắn gọn, ít thuật ngữ; giải thích kỹ thuật kèm ví dụ đời thực (công trường, kho đá, kế toán) và số liệu cụ thể.
-- Bàn giao: file hoàn chỉnh, ghi rõ file nào sửa. Kết thúc bằng "Đã làm" / "Cách kiểm tra" / "Còn tồn- nếu có
+- Bàn giao: file hoàn chỉnh, ghi rõ file nào sửa. Kết thúc bằng "Đã làm" / "Cách kiểm tra" / "Còn tồn – đề xuất bước tiếp".
