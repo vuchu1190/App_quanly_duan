@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, App as AntApp, AutoComplete, Button, Col, DatePicker, Form, Input, InputNumber, Row, Segmented, Select, Space, Table, Typography } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { useApp, useLookups } from '../../context'
+import { outsideYear, useApp, useLookups, yearDefaultDate } from '../../context'
 import { AuditFooter, ImageField, ItemSelect, PageHeader, StatusTag, VoucherActions, useMonthLocked } from '../../components'
 import { ASSET_STATUS, ASSET_TYPES } from '../../lib/constants'
 import { fmtMoney, fmtQty, numFormatter, numParser, toISO } from '../../lib/format'
@@ -20,7 +20,7 @@ export default function AssetVoucherForm() {
   const { id } = useParams()
   const [sp] = useSearchParams()
   const isNew = id === 'new'
-  const { projectId, perm, allProjects, session, isAdmin } = useApp()
+  const { projectId, perm, allProjects, session, isAdmin, year } = useApp()
   const { crews, profiles, unitName } = useLookups()
   const { message } = AntApp.useApp()
   const nav = useNavigate()
@@ -39,7 +39,7 @@ export default function AssetVoucherForm() {
     const cards = await q(sb.from('assets').select('*').or(`project_id.eq.${projectId},transit_to_project_id.eq.${projectId}`).order('code'))
     setAssets(cards)
     if (isNew) {
-      form.setFieldsValue({ date: dayjs(), handed_at: dayjs(), images: [] })
+      form.setFieldsValue({ date: yearDefaultDate(year), handed_at: yearDefaultDate(year), images: [] })
       // Lập từ Sổ: các thẻ đã tích sẵn thành dòng, SL giao = cả thẻ
       const pre = (sp.get('cards') || '').split(',').filter(Boolean)
       if (pre.length) setLines(pre.map((cid) => ({ ...blank(), asset_id: cid, qty: Number(cards.find((a: any) => a.id === cid)?.qty) || undefined })))
@@ -130,14 +130,14 @@ export default function AssetVoucherForm() {
       <div className="voucher-form" onKeyDownCapture={enterToNext((box) => { if (!dis) { addLine(); focusLastRow(box) } })}>
       <Form form={form} layout="vertical" disabled={dis} onValuesChange={em.setDirty}>
         <Row gutter={12}>
-          {type !== 'GIAO' && <Col xs={12} md={4}><Form.Item name="date" label="Ngày" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>}
+          {type !== 'GIAO' && <Col xs={12} md={4}><Form.Item name="date" label="Ngày" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={outsideYear(v ? dayjs(v.date).year() : year)} /></Form.Item></Col>}
           {type === 'NHAN' && <Col xs={12} md={6}><Form.Item name="source" label="Nơi đến từ"><AutoComplete options={['Tổng kho', 'Dự án khác', 'Mua mới'].map((value) => ({ value }))} /></Form.Item></Col>}
           {type === 'GIAO' && <Col xs={24} md={8}><Form.Item name="holder" label="Người nhận" rules={[{ required: true, whitespace: true, message: 'Chọn hoặc gõ tên người nhận' }]}
             extra="Chọn nhân sự trong danh sách, hoặc gõ tên + SĐT người ngoài (tổ đội thuê ngoài)">
             <AutoComplete filterOption placeholder="Gõ tên để tìm"
               options={[...profiles.filter((p) => p.active && p.full_name).map((p) => ({ value: p.full_name })), ...crews.filter((c) => c.active).map((c) => ({ value: c.name }))]} /></Form.Item></Col>}
           {type === 'GIAO' && <Col xs={24} md={6}><Form.Item name="handed_at" label="Ngày giờ bàn giao" rules={[{ required: true, message: 'Chọn ngày giờ bàn giao' }]}>
-            <DatePicker showTime={{ format: 'HH:mm' }} format="DD/MM/YYYY HH:mm" style={{ width: '100%' }} /></Form.Item></Col>}
+            <DatePicker showTime={{ format: 'HH:mm' }} format="DD/MM/YYYY HH:mm" style={{ width: '100%' }} disabledDate={outsideYear(v ? dayjs(v.date).year() : year)} /></Form.Item></Col>}
           {type === 'DIEU_CHUYEN' && <Col xs={24} md={8}><Form.Item name="to_project_id" label="Nơi đến *" rules={[{ required: true }]}>
             <Select options={[{ value: 'central', label: 'Tổng kho' }, ...allProjects.filter((p) => p.id !== projectId && p.active).map((p) => ({ value: p.id, label: `${p.code} – ${p.name}` }))]} /></Form.Item></Col>}
           {type === 'DIEU_CHUYEN' && <Col xs={12} md={6}><Form.Item name="carrier" label="Người vận chuyển"><Input /></Form.Item></Col>}

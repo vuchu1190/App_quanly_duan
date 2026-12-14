@@ -8,7 +8,7 @@ import { rpc, sb, q } from '../../lib/supabase'
 import { HotkeyBar, ROW_SELECTED_BG, useRowKeys } from '../../hotkeys'
 
 export default function Locks() {
-  const { projectId, project, perm } = useApp()
+  const { projectId, project, perm, year } = useApp()
   const canLock = perm('lock', 'edit')
   const { userName } = useLookups()
   const { message, modal } = AntApp.useApp()
@@ -17,9 +17,9 @@ export default function Locks() {
   const load = () => projectId && q(sb.from('period_locks').select('*').eq('project_id', projectId)).then(setLocks)
   useEffect(() => { load() }, [projectId])
 
-  // 12 tháng gần nhất + các tháng đã có bản ghi khóa
-  const months = new Set<string>(locks.map((l) => l.month))
-  for (let i = 0; i < 12; i++) months.add(dayjs().subtract(i, 'month').startOf('month').format('YYYY-MM-DD'))
+  // v3.0: 12 tháng của năm tài chính đang chọn
+  const months = new Set<string>()
+  for (let i = 1; i <= 12; i++) months.add(`${year}-${String(i).padStart(2, '0')}-01`)
   const rows = [...months].sort().reverse().map((m) => ({ id: m, month: m, ...(locks.find((l) => l.month === m) || { locked: false }) }))
 
   const doLock = (m: string, lock: boolean) => {

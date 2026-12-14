@@ -1,7 +1,7 @@
 // Thẻ tài sản / CCDC – Tạo mới, Sửa (v2.4). Ghi qua hàm asset_save (kiểm tra quyền, số âm ở DB).
 // "Người đang giữ" chỉ đổi qua Phiếu bàn giao; tình trạng khác (Trong kho, Sửa chữa, Hỏng, Mất, Thanh lý) chọn ở đây, có ghi Nhật ký.
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, App as AntApp, AutoComplete, Card, Col, DatePicker, Form, Input, InputNumber, Radio, Row, Select, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { useApp, useLookups } from '../../context'
@@ -16,6 +16,7 @@ const dateFields = ['received_date', 'use_start_date', 'warranty_until']
 
 export default function AssetCardForm() {
   const { id } = useParams()
+  const back = useSearchParams()[0].get('back')   // mở từ Số dư đầu kỳ: Esc quay lại đó
   const isNew = id === 'new'
   const { projectId, projects, perm } = useApp()
   const { units } = useLookups()
@@ -27,7 +28,7 @@ export default function AssetCardForm() {
   const [busy, setBusy] = useState(false)
   const canEdit = perm('asset', 'edit')
   // v2.6: Xem → F2 Sửa → F3 Ghi rồi về Xem; Esc về Sổ (đang sửa có thay đổi thì hỏi)
-  const em = useEditMode({ isNew, onExit: () => nav('/assets') })
+  const em = useEditMode({ isNew, onExit: () => nav(back || '/assets') })
   const w = Form.useWatch([], form) || {}
 
   useEffect(() => {
@@ -66,7 +67,7 @@ export default function AssetCardForm() {
       const rid = await rpc('asset_save', { p_id: isNew ? null : id, p })
       message.success('Đã ghi thẻ')
       if (next === 'new') { nav('/assets/card/new', { replace: true }); form.resetFields(); setRec(null) }
-      else if (isNew) nav('/assets/card/' + rid, { replace: true })
+      else if (isNew) nav('/assets/card/' + rid + (back ? '?back=' + encodeURIComponent(back) : ''), { replace: true })
       else { em.stopEdit(); setRec(await q(sb.from('assets').select('*').eq('id', id).single())) }
     } catch (e: any) { message.error(e.message) } finally { setBusy(false) }
   }

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { App as AntApp, DatePicker, Drawer, Input, Select, Typography } from 'antd'
 import dayjs from 'dayjs'
-import { useApp, useLookups } from '../../context'
+import { ROW_SELECTED_BG, ReportKeys, useRowKeys } from '../../hotkeys'
+import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, DataTable } from '../../components'
 import { ITEM_CATS, STOCK_TYPES } from '../../lib/constants'
 import { fmtDate, fmtQty, toISO } from '../../lib/format'
@@ -9,14 +10,17 @@ import { fetchAll, sb } from '../../lib/supabase'
 
 // Tồn kho dự án + nhập xuất tồn theo kỳ; bấm vật tư mở thẻ kho
 export default function StockReport() {
+  const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
   const { projectId, project } = useApp()
   const { itemById, unitName, crews, zoneById } = useLookups()
   const { message } = AntApp.useApp()
-  const [range, setRange] = useState<any>([dayjs().startOf('month'), dayjs()])
+  // v3.0: lọc trong năm tài chính đang chọn (năm khác: cả năm)
+  const [range, setRange, outYear] = useYearRange(() => [dayjs().startOf('month'), dayjs()])
   const [cat, setCat] = useState<string>()
   const [text, setText] = useState('')
   const [moves, setMoves] = useState<any[]>([])
   const [card, setCard] = useState<string | null>(null)
+  const [sel, setSel] = useState<string | null>(null)   // vật tư đang chọn: ↑ ↓ chọn, Enter / F1 mở thẻ kho
   const from = toISO(range?.[0]) || '1900-01-01', to = toISO(range?.[1]) || '2999-12-31'
 
   useEffect(() => {
@@ -53,6 +57,7 @@ export default function StockReport() {
   }, [card, moves, from, crews, zoneById])
   const ci = card ? itemById(card) : null
 
+  useRowKeys(rows.map((r) => ({ ...r, id: r.item_id })), sel, { select: (r) => setSel(r.item_id), open: (r) => setCard(r.item_id) })
   if (!projectId) return <NoProject />
   return (
     <div className="panel">
@@ -61,12 +66,13 @@ export default function StockReport() {
           { title: 'ĐVT', value: (r) => unitName(r.item.unit_id) }, { title: 'Phân loại', value: (r) => ITEM_CATS[r.item.category] },
           { title: 'Tồn đầu', key: 'open' }, { title: 'Nhập từ Kho tổng', key: 'NK' }, { title: 'Thi công trả lại', key: 'TL' }, { title: 'Xuất thi công', key: 'XK' },
           { title: 'Trả Kho tổng', key: 'TT' }, { title: 'Xuất hủy', key: 'XH' }, { title: 'Tồn cuối', key: 'close' }]} />} />
-      <div className="filters">
-        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} />
+      <ReportKeys showFilter={showFilter} setShowFilter={setShowFilter} onView={sel && (() => setCard(sel))} viewHint="Xem thẻ kho của vật tư đang chọn" />
+      {showFilter && <div className="filters">
+        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} disabledDate={outYear} allowClear={false} />
         <Select allowClear placeholder="Phân loại" style={{ width: 130 }} value={cat} onChange={setCat} options={Object.entries(ITEM_CATS).map(([value, label]) => ({ value, label }))} />
         <Input.Search allowClear placeholder="Tìm vật tư" style={{ width: 200 }} onChange={(e) => setText(e.target.value)} />
-      </div>
-      <DataTable id="stock-report-1" rowKey="item_id" size="small" dataSource={rows} pagination={{ pageSize: 50 }} scroll={{ x: true }}
+      </div>}
+      <DataTable id="stock-report-1" rowKey="item_id" size="small" dataSource={rows} onRow={(r: any) => ({ onClick: () => setSel(r.item_id), style: { background: r.item_id === sel ? ROW_SELECTED_BG : undefined } })} pagination={{ pageSize: 50 }} scroll={{ x: true }}
         columns={[
           { title: 'Mã', key: 'code', sortValue: (r: any) => r.item.code, render: (_, r) => <a onClick={() => setCard(r.item_id)}>{r.item.code}</a> },
           { title: 'Tên vật tư', key: 'name', width: 240, sortValue: (r: any) => r.item.name, render: (_, r) => <a onClick={() => setCard(r.item_id)}>{r.item.name}</a> },

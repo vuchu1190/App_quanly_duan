@@ -207,7 +207,7 @@ export function AuditFooter({ r }: { r: any }) {
 
 // ---------- Nút thao tác theo trạng thái phiếu (dùng chung kho / CCDC / quỹ) ----------
 export function VoucherActions({ rpcName, record, module, onDone, printUrl, editing }: {
-  rpcName: 'stock_action' | 'asset_action' | 'cash_action'; record: any; module: 'stock' | 'asset' | 'cash' | '__admin'
+  rpcName: 'stock_action' | 'asset_action' | 'cash_action'; record: any; module: 'stock' | 'asset' | 'cash' | 'system'
   onDone: () => void; printUrl?: string; editing?: boolean
 }) {
   // v2.6: bỏ nút Bỏ ghi sổ / Hủy phiếu – sửa phiếu đã ghi sổ bằng F2, đưa về Nháp bằng nút chọn Nháp rồi F3.
@@ -215,7 +215,7 @@ export function VoucherActions({ rpcName, record, module, onDone, printUrl, edit
   const { message } = AntApp.useApp()
   const [busy, setBusy] = useState(false)
   const st = record?.status || 'draft'
-  const maker = module === '__admin' ? isAdmin : perm(module, 'edit')
+  const maker = isAdmin || perm(module, 'edit')   // 'system' = số dư đầu kỳ
   const post = async () => {
     setBusy(true)
     try { await rpc(rpcName, { p_id: record.id, p_action: 'submit', p_reason: null }); message.success('Đã ghi sổ'); onDone() }

@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { Alert, App as AntApp, Button, Col, DatePicker, Form, Input, InputNumber, Modal, Radio, Row, Select, Space, Table, Typography } from 'antd'
 import { DeleteOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { useApp, useLookups } from '../../context'
+import { useApp, useLookups, outsideYear, yearDefaultDate } from '../../context'
 import { AuditFooter, ImageField, ItemSelect, PageHeader, StatusTag, WiNameSelect, WiPicker, ZoneSelect } from '../../components'
 import { PO_STATUS, PO_TYPES } from '../../lib/constants'
 import { fmtPct, fmtQty, toISO } from '../../lib/format'
@@ -18,7 +18,7 @@ const newLine = (prev?: any) => ({ key: 'n' + ++tmp, zone_id: undefined, work_it
 export default function PoForm() {
   const { id } = useParams()
   const isNew = id === 'new'
-  const { projectId, project, perm } = useApp()
+  const { projectId, project, perm, year } = useApp()
   const { warehouses, itemById, unitName } = useLookups()
   const { message, modal } = AntApp.useApp()
   const nav = useNavigate()
@@ -31,7 +31,7 @@ export default function PoForm() {
   const [bulk, setBulk] = useState(false)
 
   const load = async () => {
-    if (isNew) { form.setFieldsValue({ date: dayjs(), po_type: 'GOC', attachments: [], source_wh_id: warehouses.find((w) => w.kind === 'central')?.id }); return }
+    if (isNew) { form.setFieldsValue({ date: yearDefaultDate(year), po_type: 'GOC', attachments: [], source_wh_id: warehouses.find((w) => w.kind === 'central')?.id }); return }
     const p = await q(sb.from('pos').select('*').eq('id', id).single())
     const ls = await q(sb.from('po_line_progress').select('*').eq('po_id', id).order('sort'))
     setPo(p); form.setFieldsValue({ ...p, date: dayjs(p.date) })
@@ -104,7 +104,7 @@ export default function PoForm() {
       <div className="voucher-form" onKeyDownCapture={enterToNext((box) => { if (canEdit) { addLine(); focusLastRow(box) } })}>
       <Form form={form} layout="vertical" disabled={!editable} onValuesChange={em.setDirty}>
         <Row gutter={12}>
-          <Col xs={12} md={4}><Form.Item name="date" label="Ngày PO" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={12} md={4}><Form.Item name="date" label="Ngày PO" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={outsideYear(po ? dayjs(po.date).year() : year)} /></Form.Item></Col>
           <Col xs={12} md={4}><Form.Item name="po_type" label="Loại PO" rules={[{ required: true }]}><Select options={Object.entries(PO_TYPES).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
           <Col xs={24} md={6}><Form.Item name="source_wh_id" label="Kho cấp" rules={[{ required: true }]}><Select options={warehouses.filter((w) => w.kind === 'central').map((w) => ({ value: w.id, label: w.name }))} /></Form.Item></Col>
           <Col xs={24} md={10}><Form.Item name="basis" label="Căn cứ" rules={[{ required: true, message: 'Ví dụ: Bóc KL bản vẽ sảnh tầng 1 rev 02' }]}><Input placeholder="Bóc KL bản vẽ ... rev ..." /></Form.Item></Col>

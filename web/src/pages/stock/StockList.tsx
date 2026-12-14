@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { App as AntApp, Button, DatePicker, Dropdown, Select, Table, Typography } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { useApp, useLookups } from '../../context'
+import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable } from '../../components'
 import { BulkSubmit, ImportButton, useBulkDelete } from '../../importui'
 import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
@@ -20,7 +20,8 @@ export default function StockList() {
   const { userName, crews, reasons, itemById, unitName, wiById, tree, itemLabel } = useLookups()
   const { message } = AntApp.useApp()
   const nav = useNavigate()
-  const [range, setRange] = useState<any>([dayjs().startOf('month').subtract(2, 'month'), dayjs().endOf('month')])
+  // v3.0: lọc trong năm tài chính đang chọn (năm khác: cả năm)
+  const [range, setRange, outYear] = useYearRange(() => [dayjs().startOf('month').subtract(2, 'month'), dayjs().endOf('month')])
   const [status, setStatus] = useState<string>()
   const [rows, setRows] = useState<any[]>([])
   const [selected, setSelected] = useState<any>(null)
@@ -50,7 +51,7 @@ export default function StockList() {
   // v2.3: ai cũng tích được; xóa được phiếu Nháp / Đã ghi sổ / Đã hủy (DB kiểm: người lập hoặc Quản trị, tháng chưa khóa)
   const bulk = useBulkDelete('stock_vouchers', data, () => { setSelected(null); setTick((x) => x + 1) }, stockDeleteOptions(itemLabel))
   const t = STOCK_TYPES[type]
-  const addTypes = (isAdmin ? [...FLOW_TYPES, 'DK'] : FLOW_TYPES)
+  const addTypes = (isAdmin || perm('system', 'edit') ? [...FLOW_TYPES, 'DK'] : FLOW_TYPES)
   const open = (r: any) => nav('/stock/' + r.id)
   // F4: phiếu mới cùng loại; đang chọn phiếu Nháp → phiếu mới là Nháp, còn lại → Ghi sổ
   const create = () => { const k = type || selected?.type || 'NK'; nav(`/stock/new?type=${k}&st=${selected?.status === 'draft' ? 'draft' : 'post'}`) }
@@ -77,7 +78,7 @@ export default function StockList() {
           label: bulk.keys.length ? `Xóa (${bulk.keys.length})` : undefined, hint: 'Xóa các phiếu đã tích; chưa tích thì xóa phiếu đang chọn' },
       ]} />
       {showFilter ? <div className="filters">
-        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} />
+        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} disabledDate={outYear} allowClear={false} />
         <Select allowClear placeholder="Trạng thái" style={{ width: 140 }} value={status} onChange={setStatus} options={Object.entries(STATUS).map(([value, s]) => ({ value, label: s.text }))} />
       </div> : <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
         Kỳ {range?.[0] ? `${fmtDate(range[0])} – ${fmtDate(range[1])}` : 'tất cả'}{status ? ` · ${STATUS[status].text}` : ''} · bấm F5 để lọc

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { App as AntApp, Button, Card, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Progress, Space, Typography } from 'antd'
 import dayjs from 'dayjs'
-import { useApp, useLookups } from '../../context'
+import { outsideYear, useApp, useLookups, yearDefaultDate } from '../../context'
+import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, focusFirst, useRowKeys } from '../../hotkeys'
 import { DataTable, ImageField, NoProject, PageHeader, Thumbs, WiPicker, ZoneSelect } from '../../components'
 import { fmtDate, fmtDateTime, fmtPct, fmtQty, numFormatter, numParser, toISO } from '../../lib/format'
 import { pctColor } from '../../lib/progress'
@@ -10,9 +11,11 @@ import { fetchAll, q, sb } from '../../lib/supabase'
 // Cập nhật tiến độ thi công: chọn phân khu → hạng mục → nhập KL lũy kế (hoặc %) → ảnh → Gửi.
 // Không cần duyệt. Chỉ huy trưởng sửa / xóa được, mọi thay đổi vào nhật ký.
 export default function ProgressUpdate() {
-  const { projectId, perm, session } = useApp()
+  const { projectId, perm, session, year } = useApp()
   const { wiById, userName, tree } = useLookups()
-  const { message } = AntApp.useApp()
+  const { message, modal } = AntApp.useApp()
+  const [sel, setSel] = useState<any>(null)
+  const [showFilter, setShowFilter] = useState(false)
   const [form] = Form.useForm()
   const wiId = Form.useWatch('work_item_id', form)
   const qty = Form.useWatch('qty_done', form)
@@ -35,6 +38,11 @@ export default function ProgressUpdate() {
   // Lọc theo nhánh vị trí (gồm cả vị trí con)
   const shown = useMemo(() => { if (!filterZone) return rows; const s = tree.subtree(filterZone); return rows.filter((r) => s.has(r.zone_id)) }, [rows, filterZone, tree])
 
+  // v3.0 phím tắt: ↑ ↓ chọn lần cập nhật · Enter / F2 sửa · F3 gửi · F4 lần cập nhật mới · F5 lọc · F8 xóa
+  const canEditRow = (r: any) => !!r && (cht || r.created_by === uid)
+  useRowKeys(shown, sel?.id, { select: setSel, open: (r) => canEditRow(r) && setEdit(r) })
+  const newUpdate = () => { form.resetFields(); form.setFieldsValue({ date: yearDefaultDate(year), images: [] }); focusFirst('.progress-form') }
+  const askDel = (r: any) => modal.confirm({ title: 'Xóa lần cập nhật này?', okText: 'Xóa', okButtonProps: { danger: true }, cancelText: 'Thôi', onOk: () => del(r) })
   const wi = wiId ? wiById(wiId) : null
   const hasDesign = Number(wi?.design_qty || 0) > 0
   const last = useMemo(() => rows.find((r) => r.work_item_id === wiId), [rows, wiId])
@@ -61,9 +69,17 @@ export default function ProgressUpdate() {
   if (!projectId) return <NoProject />
   return (
     <div>
+      <HotkeyBar actions={[
+        { k: 'F1', disabled: true, hint: 'Xem ngay trên bảng lịch sử (bấm ảnh để phóng to)' },
+        { k: 'F2', run: canEditRow(sel) && (() => setEdit(sel)), hint: cht ? 'Sửa lần cập nhật đang chọn' : 'Thêm ảnh cho lần cập nhật của mình' },
+        { k: 'F3', run: maker && (() => form.submit()), primary: true, label: 'Gửi', loading: busy, hint: 'Gửi cập nhật tiến độ' },
+        { k: 'F4', run: maker && newUpdate, hint: 'Xóa trắng ô nhập để cập nhật hạng mục khác' },
+        { k: 'F5', run: () => setShowFilter((x) => !x) },
+        { k: 'F8', run: cht && sel && (() => askDel(sel)), danger: true, hint: 'Xóa lần cập nhật đang chọn (cần tích Xóa ở Tiến độ)' },
+      ]} />
       {maker && (
         <Card size="small" title="Cập nhật tiến độ thi công" style={{ maxWidth: 560, marginBottom: 12 }}>
-          <Form form={form} layout="vertical" initialValues={{ date: dayjs(), images: [] }} onFinish={submit}>
+          <Form form={form} layout="vertical" className="progress-form" initialValues={{ date: yearDefaultDate(year), images: [] }} onFinish={submit}>
             <Form.Item name="zone_id" hidden><Input /></Form.Item>
             <Form.Item name="work_item_id" label="Vị trí – Hạng mục" rules={[{ required: true, message: 'Chọn hạng mục' }]}>
               <WiPicker style={{ width: '100%' }} onChange={(w, x) => form.setFieldsValue({ work_item_id: w, zone_id: x?.zone_id })} />
@@ -82,7 +98,7 @@ export default function ProgressUpdate() {
                   <InputNumber min={0} max={100} style={{ width: '100%' }} inputMode="decimal" addonAfter="%" />
                 </Form.Item>)}
             <Form.Item name="date" label="Ngày" rules={[{ required: true }]}>
-              <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={(d) => d.isAfter(dayjs().endOf('day'))} />
+              <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={(d) => d.isAfter(dayjs().endOf('day')) || outsideYear(year)(d)} />
             </Form.Item>
             <Form.Item name="images" label="Ảnh hiện trường (không bắt buộc, đính sau được)">
               <ImageField folder={projectId} max={10} />
@@ -93,8 +109,8 @@ export default function ProgressUpdate() {
         </Card>
       )}
       <div className="panel">
-        <PageHeader title="Lịch sử cập nhật tiến độ" sub="Mới nhất trước. Chỉ huy trưởng sửa / xóa được." extra={<ZoneSelect value={filterZone} onChange={setFilterZone} />} />
-        <DataTable id="progress-history" rowKey="id" size="small" dataSource={shown} scroll={{ x: true }} pagination={{ pageSize: 30, hideOnSinglePage: true }}
+        <PageHeader title="Lịch sử cập nhật tiến độ" sub="Mới nhất trước. Chỉ huy trưởng sửa / xóa được." extra={showFilter && <ZoneSelect value={filterZone} onChange={setFilterZone} />} />
+        <DataTable id="progress-history" rowKey="id" size="small" dataSource={shown} onRow={(r: any) => ({ onClick: () => setSel(r), onDoubleClick: () => canEditRow(r) && setEdit(r), style: { cursor: 'pointer', background: r.id === sel?.id ? ROW_SELECTED_BG : undefined } })} scroll={{ x: true }} pagination={{ pageSize: 30, hideOnSinglePage: true }}
           columns={[
             { title: 'Ngày', dataIndex: 'date', render: fmtDate, width: 96 },
             { title: 'Vị trí', key: 'zone', width: 220, sortValue: (r: any) => tree.path(r.zone_id), render: (_: any, r: any) => tree.path(r.zone_id) },
@@ -109,6 +125,7 @@ export default function ProgressUpdate() {
               {cht && <Popconfirm title="Xóa lần cập nhật này?" onConfirm={() => del(r)}><Button size="small" danger>Xóa</Button></Popconfirm>}
             </Space> },
           ]} />
+        <RowKeyHint />
       </div>
       {edit && <EditModal r={edit} full={cht} onClose={(ok) => { setEdit(null); if (ok) setTick((t) => t + 1) }} />}
     </div>

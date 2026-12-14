@@ -4,7 +4,7 @@ import { Card, Col, List, Progress, Row, Statistic, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { useApp, useLookups } from '../context'
 import { NoProject, StatusTag } from '../components'
-import { STOCK_TYPES, ASSET_TYPES } from '../lib/constants'
+import { STOCK_TYPES, ASSET_TYPES, CASH_TYPES } from '../lib/constants'
 import { fmtDate, fmtMoney, fmtPct, fmtQty } from '../lib/format'
 import { fetchAll, sb, q } from '../lib/supabase'
 import { pctColor, projectBuildPct, useProgress } from '../lib/progress'
@@ -56,7 +56,7 @@ export default function Dashboard() {
   if (!projectId) return isAdmin ? <Typography.Paragraph style={{ padding: 24 }}>Chưa có dự án. Vào <a onClick={() => nav('/catalog/projects')}>Danh mục → Dự án</a> để tạo dự án đầu tiên.</Typography.Paragraph> : <NoProject />
   if (!d) return <Card loading />
   const link = (x: any) => (x.kind === 'stock' ? '/stock/' : x.kind === 'asset' ? '/assets/vouchers/' : '/cash/') + x.id
-  const label = (x: any) => (x.kind === 'stock' ? STOCK_TYPES[x.type].short : x.kind === 'asset' ? ASSET_TYPES[x.type].label : x.type === 'PT' ? 'Phiếu thu' : 'Phiếu chi')
+  const label = (x: any) => (x.kind === 'stock' ? STOCK_TYPES[x.type].short : x.kind === 'asset' ? ASSET_TYPES[x.type].label : CASH_TYPES[x.type]?.label ?? 'Phiếu quỹ')
   const myPending = approver ? d.pending : d.pending.filter((x: any) => x.created_by === session!.user.id)
   return (
     <div>

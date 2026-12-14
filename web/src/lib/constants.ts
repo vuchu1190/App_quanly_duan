@@ -24,6 +24,14 @@ export const STOCK_TYPES: Record<string, { label: string; short: string; flow: s
 }
 export const FLOW_TYPES = ['NK', 'XK', 'TL', 'TT', 'XH']
 
+// Quỹ tiền mặt: thu, chi, số dư đầu kỳ (v3.0 – cộng vào quỹ, nhập ở Hệ thống → Số dư đầu kỳ)
+export const CASH_TYPES: Record<string, { label: string; short: string; sign: 1 | -1 }> = {
+  PT: { label: 'Phiếu thu', short: 'Thu', sign: 1 },
+  PC: { label: 'Phiếu chi', short: 'Chi', sign: -1 },
+  DK: { label: 'Số dư đầu kỳ quỹ', short: 'Số dư đầu kỳ', sign: 1 },
+}
+export const cashSigned = (r: { type: string; amount: any }) => (CASH_TYPES[r.type]?.sign ?? 1) * Number(r.amount || 0)
+
 export const PO_STATUS: Record<string, { text: string; color: string }> = {
   draft: { text: 'Nháp', color: 'default' },
   sent: { text: 'Đã gửi Tổng kho', color: 'cyan' },

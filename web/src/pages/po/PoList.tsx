@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { App as AntApp, DatePicker, Input, Progress, Select, Tag, Typography } from 'antd'
-import { useApp, useLookups } from '../../context'
+import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable, ZoneSelect } from '../../components'
 import { BulkSubmit, ImportButton, useBulkDelete } from '../../importui'
 import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
@@ -29,7 +29,8 @@ export default function PoList() {
   const [type, setType] = useState<string>()
   const [zone, setZone] = useState<string>()
   const [text, setText] = useState('')
-  const [range, setRange] = useState<any>(null)
+  // v3.0: lọc trong năm tài chính đang chọn (năm khác: cả năm)
+  const [range, setRange, outYear] = useYearRange(() => null)
   const [selected, setSelected] = useState<string>()
   const [tick, setTick] = useState(0)
   const [showFilter, setShowFilter] = useState(false)
@@ -83,7 +84,7 @@ export default function PoList() {
       ]} />
       {showFilter ? <div className="filters">
         <Input.Search autoFocus placeholder="Tìm số PO / căn cứ" allowClear value={text} onChange={(e) => setText(e.target.value)} style={{ width: 220 }} />
-        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} />
+        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} disabledDate={outYear} allowClear={false} />
         <Select allowClear placeholder="Trạng thái" style={{ width: 160 }} value={status} onChange={setStatus} options={Object.entries(PO_STATUS).map(([value, s]) => ({ value, label: s.text }))} />
         <Select allowClear placeholder="Loại PO" style={{ width: 130 }} value={type} onChange={setType} options={Object.entries(PO_TYPES).map(([value, label]) => ({ value, label }))} />
         <ZoneSelect value={zone} onChange={setZone} style={{ width: 220 }} placeholder="Vị trí (gồm vị trí con)" />

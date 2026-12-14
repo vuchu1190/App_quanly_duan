@@ -3,6 +3,7 @@ import { App as AntApp, Alert, Button, Checkbox, Form, Input, Modal, Space, Swit
 import { UserAddOutlined } from '@ant-design/icons'
 import { useApp, useLookups } from '../../context'
 import { PageHeader } from '../../components'
+import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
 import { ACTS, MODULES } from '../../lib/constants'
 import type { Act } from '../../lib/constants'
 import { fmtDate } from '../../lib/format'
@@ -39,19 +40,31 @@ export default function Users() {
   const [edit, setEdit] = useState<any>(null)
   const [creating, setCreating] = useState(false)
   const [resetting, setResetting] = useState<any>(null)
+  const [sel, setSel] = useState<any>(null)
   const load = async () => {
     const [u, pm, up] = await Promise.all([q(sb.from('profiles').select('*').order('created_at')), q(sb.from('user_perms').select('*')), q(sb.from('user_projects').select('*'))])
     setUsers(u); setPerms(pm); setUps(up)
   }
   useEffect(() => { load().catch((e) => message.error(e.message)) }, [])
   const patch = async (id: string, p: any) => { try { await q(sb.from('profiles').update(p).eq('id', id)); await load(); reloadLk() } catch (e: any) { message.error(e.message) } }
+  // v3.0 phím tắt: ↑ ↓ chọn · Enter / F2 phân quyền · F4 tạo tài khoản
+  useRowKeys(users, sel?.id, { select: setSel, open: setEdit })
   if (!isAdmin) return null
   return (
     <div className="panel">
       <PageHeader title="Người dùng & phân quyền" sub="Mỗi người: tích dự án được làm việc và quyền Xem / Sửa / Xóa theo từng phân hệ"
         extra={<Button type="primary" icon={<UserAddOutlined />} onClick={() => setCreating(true)}>Tạo tài khoản</Button>} />
+      <HotkeyBar actions={[
+        { k: 'F1', disabled: true, hint: 'Xem ngay trên bảng' },
+        { k: 'F2', run: sel && (() => setEdit(sel)), label: 'Phân quyền', hint: 'Phân quyền người đang chọn' },
+        { k: 'F3', disabled: true, hint: 'Dùng trong hộp phân quyền (nút Lưu)' },
+        { k: 'F4', run: () => setCreating(true), primary: true, label: 'Tạo tài khoản' },
+        { k: 'F5', disabled: true, hint: 'Danh sách ngắn, không cần lọc' },
+        { k: 'F8', disabled: true, hint: 'Không xóa người dùng: tắt Hoạt động để khóa (giữ tên trên phiếu cũ)' },
+      ]} />
       <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Quản trị tạo tài khoản và tích quyền ở đây, rồi gửi email + mật khẩu tạm cho người dùng. Người nghỉ việc thì khóa, không xóa, để giữ tên trên phiếu cũ." />
-      <Table rowKey="id" size="small" dataSource={users} pagination={false} scroll={{ x: true }} columns={[
+      <Table rowKey="id" size="small" dataSource={users} pagination={false} scroll={{ x: true }}
+        onRow={(u: any) => ({ onClick: () => setSel(u), onDoubleClick: () => setEdit(u), style: { cursor: 'pointer', background: u.id === sel?.id ? ROW_SELECTED_BG : undefined } })} columns={[
         { title: 'Họ tên', dataIndex: 'full_name', render: (v, u) => <>{v}{u.must_change_password && <Tag color="orange" style={{ marginLeft: 6 }}>Chưa đổi mật khẩu tạm</Tag>}</> },
         { title: 'Email', dataIndex: 'email' },
         { title: 'Dự án', render: (_, u) => u.is_admin ? <Tag color="green">Tất cả</Tag> : ups.filter((r) => r.user_id === u.id).map((r) => <Tag key={r.project_id}>{allProjects.find((p) => p.id === r.project_id)?.code}</Tag>) },
@@ -64,6 +77,7 @@ export default function Users() {
           {u.id !== session?.user.id && <Button size="small" onClick={() => setResetting(u)}>Đặt lại mật khẩu</Button>}
         </Space> },
       ]} />
+      <RowKeyHint />
       {edit && <PermModal user={edit} current={{ perms: perms.filter((r) => r.user_id === edit.id), projects: ups.filter((r) => r.user_id === edit.id).map((r) => r.project_id) }} onClose={() => { setEdit(null); load() }} />}
       {creating && <CreateModal onClose={() => { setCreating(false); load(); reloadLk() }} />}
       {resetting && <ResetModal user={resetting} onClose={() => { setResetting(null); load() }} />}

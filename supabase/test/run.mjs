@@ -620,5 +620,45 @@ await throws('Phiếu đã hủy không sửa được', async () => {
   await vs('cbkt', 'stock', r.id, { date: '2026-12-21' }, [{ item_id: VT, qty: 2, sort: 0 }], true)
 }, /đã hủy/)
 
+console.log('016 – Năm tài chính, số dư đầu kỳ')
+const WHID = await WH()
+await db.exec(readFileSync(new URL('../migrations/016_fiscal_year.sql', import.meta.url), 'utf8'))
+const years = async () => (await as('cbkt', 'select year from fiscal_years order by year')).map((r) => r.year)
+await ok('Năm có sẵn: năm đang có dữ liệu + năm hiện tại', async () => eq((await years()).includes(2026), true, '2026'))
+await throws('Người thường không tạo được năm', () => as('cbkt', 'select fiscal_year_create(2027)'), /Quản trị/)
+await ok('Quản trị tạo năm tiếp theo và năm cũ', async () => {
+  const ys = await years(); const hi = ys[ys.length - 1], lo = ys[0]
+  await as('admin', 'select fiscal_year_create($1)', [hi + 1]); await as('admin', 'select fiscal_year_create($1)', [lo - 1])
+  eq((await years()).length, ys.length + 2, 'số năm')
+})
+await throws('Không tạo năm cách quãng', async () => { const ys = await years(); await as('admin', 'select fiscal_year_create($1)', [ys[ys.length - 1] + 2]) }, /Chỉ tạo được/)
+await throws('Phiếu ngày thuộc năm chưa tạo bị chặn', async () => {
+  const ys = await years()
+  await vs('cbkt', 'stock', null, { type: 'NK', project_id: P, warehouse_id: await WH(), date: `${ys[ys.length - 1] + 1}-03-01` }, [{ item_id: VT, qty: 1, sort: 0 }], false)
+}, /chưa được tạo/)
+await throws('Năm đã có phiếu không xóa được', () => as('admin', 'select fiscal_year_delete(2026)'), /Chỉ xóa được|không xóa được/)
+await ok('Xóa năm đầu chưa có dữ liệu', async () => { const ys = await years(); await as('admin', 'select fiscal_year_delete($1)', [ys[0]]); eq((await years()).length, ys.length - 1, 'số năm') })
+await throws('Chuyển năm còn phiếu Nháp bị chặn', () => as('admin', 'select fiscal_year_carry(2026)'), /phiếu Nháp/)
+await ok('Chuyển năm cuối (không còn Nháp): tạo năm sau, khóa sổ 12 tháng', async () => {
+  const ys = await years(); const hi = ys[ys.length - 1]
+  const r = (await one('admin', 'select fiscal_year_carry($1) r', [hi])).r
+  eq(r.year, hi + 1, 'năm mới'); eq((await years()).includes(hi + 1), true, 'đã tạo')
+  eq((await one('admin', `select count(*) c from period_locks where project_id=$1 and locked and extract(year from month)=$2`, [P, hi])).c, 12, '12 tháng khóa')
+  await throws('  Phiếu trong năm đã chuyển bị chặn (khóa sổ)', () => vs('cbkt', 'stock', null, { type: 'NK', project_id: P, warehouse_id: WHID, date: `${hi}-05-01` }, [{ item_id: VT, qty: 1, sort: 0 }], false), /khóa sổ/)
+})
+await ok('Số dư quỹ đầu kỳ (loại DK): người có Sửa ở Hệ thống nhập được, số âm được, cộng vào quỹ', async () => {
+  await as('admin', `insert into user_perms(user_id,module,can_view,can_edit,can_delete) values($1,'system',true,true,false) on conflict (user_id,module) do update set can_view=true, can_edit=true`, [U.qs])
+  const before = Number((await one('admin', 'select balance b from cash_balance where project_id=$1', [P])).b)
+  const r = await vs('qs', 'cash', null, { project_id: P, type: 'DK', date: '2026-12-01', person: 'Số dư đầu kỳ', reason: 'Số dư đầu kỳ quỹ', amount: -2e6 }, null, true)
+  eq(r.status, 'posted', 'tt')
+  eq(Number((await one('admin', 'select balance b from cash_balance where project_id=$1', [P])).b), before - 2e6, 'quỹ')
+})
+await throws('Không có Sửa ở Hệ thống thì không nhập số dư đầu kỳ', () => vs('cbkt', 'stock', null, { type: 'DK', project_id: P, warehouse_id: WHID, date: '2026-12-01' }, [{ item_id: VT, qty: 5, sort: 0 }], true), /Hệ thống|row-level|quyền/)
+await ok('Tồn kho đầu kỳ: người có Sửa ở Hệ thống (không cần Quản trị)', async () => {
+  const b = await bal()
+  eq((await vs('qs', 'stock', null, { type: 'DK', project_id: P, warehouse_id: WHID, date: '2026-12-01' }, [{ item_id: VT, qty: 5, sort: 0 }], true)).status, 'posted', 'tt')
+  eq(await bal(), b + 5, 'tồn')
+})
+
 console.log(`\n${pass} đạt, ${fail} lỗi`)
 process.exit(fail ? 1 : 0)

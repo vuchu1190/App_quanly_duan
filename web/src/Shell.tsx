@@ -28,6 +28,8 @@ import ReturnCancelReport from './pages/reports/ReturnCancelReport'
 import SupplyReport from './pages/reports/SupplyReport'
 import CashReport from './pages/reports/CashReport'
 import Users from './pages/system/Users'
+import FiscalYears from './pages/system/FiscalYears'
+import OpeningBalances from './pages/system/OpeningBalances'
 import Numbering from './pages/system/Numbering'
 import Locks from './pages/system/Locks'
 import AuditLog from './pages/system/AuditLog'
@@ -47,7 +49,7 @@ export default function Shell() {
 }
 
 function MainLayout() {
-  const { perm, isAdmin, projects, projectId, setProjectId, profile, projectId: pid } = useApp()
+  const { perm, isAdmin, projects, projectId, setProjectId, profile, projectId: pid, years, year, setYear } = useApp()
   const nav = useNavigate()
   const loc = useLocation()
   const screens = Grid.useBreakpoint()
@@ -89,6 +91,8 @@ function MainLayout() {
     ].filter(Boolean) },
     (isAdmin || perm('lock', 'view') || perm('system', 'view')) && { key: 'sys', icon: <SettingOutlined />, label: 'Hệ thống', children: [
       isAdmin && { key: '/system/users', label: 'Người dùng & phân quyền' },
+      { key: '/system/years', label: 'Năm tài chính' },
+      (isAdmin || perm('system', 'view')) && { key: '/system/opening', label: 'Số dư đầu kỳ' },
       perm('system', 'view') && { key: '/system/numbering', label: 'Đánh số phiếu' },
       perm('lock', 'view') && { key: '/system/locks', label: 'Khóa sổ' },
       perm('system', 'view') && { key: '/system/log', label: 'Nhật ký' },
@@ -109,6 +113,8 @@ function MainLayout() {
           {mobile && <Button icon={<MenuOutlined />} onClick={() => setDrawer(true)} />}
           <Select value={projectId ?? undefined} onChange={setProjectId} style={{ minWidth: mobile ? 150 : 260 }} placeholder="Chọn dự án"
             options={projects.map((p) => ({ value: p.id, label: `${p.code} – ${p.name}` }))} />
+          <Select value={year} onChange={setYear} style={{ width: mobile ? 84 : 120 }} title="Năm tài chính"
+            options={[...years].reverse().map((y) => ({ value: y, label: mobile ? String(y) : `Năm ${y}` }))} />
           <div style={{ flex: 1 }} />
           {!mobile && <Typography.Text>{profile?.full_name}</Typography.Text>}
           <Button icon={<KeyOutlined />} onClick={() => setPwOpen(true)} title="Đổi mật khẩu" />
@@ -141,6 +147,8 @@ function MainLayout() {
               <Route path="/system/users" element={<Users />} />
               <Route path="/system/locks" element={<Locks />} />
               <Route path="/system/numbering" element={<Numbering />} />
+              <Route path="/system/years" element={<FiscalYears />} />
+              <Route path="/system/opening" element={<OpeningBalances />} />
               <Route path="/system/log" element={<AuditLog />} />
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>

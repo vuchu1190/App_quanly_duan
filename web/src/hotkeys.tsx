@@ -206,3 +206,19 @@ export function VoucherFormKeys({ editing, canEdit, editHint, onEdit, postMode, 
 /** Nhắc phím Esc cạnh thanh nút */
 export const EscHint = ({ editing }: { editing: boolean }) =>
   <span style={{ fontSize: 12, color: '#5b665e' }}><span className="kbd">Esc</span> {editing ? 'thoát (hỏi nếu chưa ghi)' : 'về danh sách'}</span>
+
+/**
+ * Thanh phím của màn chỉ xem (báo cáo, nhật ký) – v3.0, cùng bố cục F1…F8 với màn nhập liệu.
+ * F1 xem chi tiết dòng đang chọn (nếu có) · F5 hiện / ẩn bộ lọc · F2 F3 F4 F8 không dùng (báo cáo không sửa được).
+ */
+export function ReportKeys({ onView, viewHint, showFilter, setShowFilter, extra }: {
+  onView?: (() => void) | null | false; viewHint?: string; showFilter: boolean; setShowFilter: (v: boolean) => void; extra?: ReactNode
+}) {
+  const ro = 'Báo cáo chỉ xem – sửa ở phiếu gốc'
+  return <HotkeyBar actions={[
+    { k: 'F1', run: onView, hint: viewHint ?? 'Chọn một dòng để xem chi tiết' },
+    { k: 'F2', disabled: true, hint: ro }, { k: 'F3', disabled: true, hint: ro }, { k: 'F4', disabled: true, hint: ro },
+    { k: 'F5', run: () => setShowFilter(!showFilter), label: showFilter ? 'Ẩn lọc' : 'Lọc' },
+    { k: 'F8', disabled: true, hint: ro },
+  ]} extra={extra} />
+}

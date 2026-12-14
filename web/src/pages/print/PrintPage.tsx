@@ -94,7 +94,7 @@ export default function PrintPage() {
       {signs(isIn ? ['Người lập phiếu', 'Người giao hàng', 'Thủ kho', 'Kế toán trưởng'] : ['Người lập phiếu', 'Người nhận hàng', 'Thủ kho', 'Kế toán trưởng', 'Giám đốc'])}
     </>
   } else if (kind === 'cash') {
-    const v = doc.v, thu = v.type === 'PT'
+    const v = doc.v, thu = v.type !== 'PC'
     const cat = lk.expenseCats.find((c) => c.id === v.expense_category_id)?.name
     body = <>
       {head(thu ? '01-TT' : '02-TT')}

@@ -43,7 +43,7 @@ Mở http://localhost:5173.
 3. Thêm vị trí và hạng mục, hoặc **Dán từ Excel** cả bảng một lần. Vị trí chia bao nhiêu cấp cũng được: hạ tầng chỉ cần Phân khu → Hạng mục; chung cư có thể Tháp → Tầng → Căn → Phòng → Hạng mục. Nhánh nào cần chia nhỏ thì bấm **Vị trí con**, không cần thì gắn hạng mục luôn. Nhiều tầng giống nhau: làm xong một tầng rồi bấm **Nhân bản** (ví dụ Tầng 05 → Tầng 06…30). Bấm **Tên các cấp** để đặt tên cột báo cáo (Tháp, Tầng, Khu / Căn, Phòng).
 4. Quản trị vào **Hệ thống → Người dùng & phân quyền → Tạo tài khoản**: nhập họ tên, email, mật khẩu tạm (có nút tạo ngẫu nhiên), tích **dự án được làm việc** và quyền **Xem / Sửa / Xóa** theo từng phân hệ (xem mục 4b). Bấm sao chép thông tin đăng nhập và gửi cho người dùng; lần đầu đăng nhập họ phải đổi mật khẩu riêng. Quên mật khẩu → Quản trị bấm **Đặt lại mật khẩu**.
 5. Nhập danh mục vật tư (**Danh mục → Danh mục vật tư**), tổ đội (**Danh mục khác**). CCDC, tài sản nhập ở **Tài sản & CCDC → Sổ tài sản & CCDC** (từng thẻ hoặc Nhập từ Excel).
-6. Tồn kho ban đầu: Quản trị lập **Phiếu tồn đầu kỳ** (Kho dự án → Tất cả phiếu → Thêm). Tồn quỹ ban đầu: người có quyền Sửa ở Quỹ tiền mặt lập phiếu thu, nguồn "Tồn quỹ đầu kỳ".
+6. Số liệu ban đầu của dự án: **Hệ thống → Số dư đầu kỳ** (Quản trị hoặc người có tích Sửa ở Hệ thống), 3 tab: **Tồn kho** (phiếu tồn đầu kỳ: mã vật tư + số lượng), **Quỹ tiền mặt** (số dư quỹ, âm được), **Tài sản & CCDC** (thẻ có nguyên giá, ngày bắt đầu sử dụng, thời gian phân bổ hoặc giá trị còn lại nhập tay). Ví dụ dự án bắt đầu dùng app ngày 01/12/2026: kho có 120 m² Volakas, quỹ còn 8.000.000 đ. Các năm sau **không phải nhập lại** (xem mục 4e).
 
 ## 4. Quy tắc đã cài sẵn trong cơ sở dữ liệu
 
@@ -87,6 +87,7 @@ Không còn vai trò theo chức vụ. Quản trị vào **Hệ thống → Ngư
   - **Xem**: thấy trên menu, xem dữ liệu. **Sửa**: thêm, sửa, ghi sổ. **Xóa**: xóa phiếu (người lập luôn xóa được phiếu Nháp của mình); ở Danh mục và Dự án, vị trí, hạng mục là xóa mục chưa phát sinh (từ v2.5; khi chạy migration 014, ai đang có Sửa được tự tích thêm Xóa).
   - Không có quyền Duyệt: **Sửa** gồm cả ghi sổ, bỏ ghi sổ, hủy phiếu (của mình và của người khác) và cập nhật giá trị còn lại CCDC.
   - Tiến độ: Xóa = sửa / xóa lần cập nhật đã nhập.
+  - Hệ thống: Sửa = nhập / sửa **Số dư đầu kỳ** của dự án được làm việc (từ v3.0; trước chỉ Quản trị). Năm tài chính chỉ Quản trị.
 - Tích Sửa / Xóa tự tích Xem; bỏ Xem thì bỏ hết quyền của phân hệ đó.
 - Quản trị luôn toàn quyền. **Người dùng & phân quyền** chỉ Quản trị làm (tránh người dùng tự nâng quyền).
 - Khi chạy `010_permissions.sql` + `012_no_approval.sql`, vai trò cũ tự đổi sang dấu tích tương đương (ghi trong đầu file; Chỉ huy trưởng được thêm Sửa ở Phiếu kho, CCDC, Quỹ để vẫn bỏ ghi sổ được). Nên mở lại từng người để rà.
@@ -101,7 +102,7 @@ Không còn vai trò theo chức vụ. Quản trị vào **Hệ thống → Ngư
 
 ## 4d. Phím tắt (từ v2.3; chế độ Xem / Sửa và Esc từ v2.6)
 
-Dùng ở Danh mục, Dự án – vị trí, PO, Phiếu kho, Tài sản & CCDC, Quỹ, Đánh số phiếu, Khóa sổ. Thanh nút phía trên mỗi màn hình ghi sẵn phím.
+Dùng ở mọi menu có bảng hoặc form: Danh mục, Dự án – vị trí, PO, Phiếu kho, Tài sản & CCDC, Quỹ, Tiến độ, Báo cáo, Hệ thống (Người dùng, Năm tài chính, Số dư đầu kỳ, Đánh số phiếu, Khóa sổ, Nhật ký). Ở báo cáo và Nhật ký: F1 xem chi tiết (Tồn kho: mở thẻ kho), F5 hiện / ẩn bộ lọc; F2 F3 F4 F8 mờ (báo cáo chỉ xem). Ở Cập nhật tiến độ: F3 Gửi, F4 xóa trắng ô nhập, F2 sửa / F8 xóa lần cập nhật đang chọn. Ở Người dùng: F2 Phân quyền, F4 Tạo tài khoản. Thanh nút phía trên mỗi màn hình ghi sẵn phím.
 
 Mỗi phiếu / thẻ / PO / mục danh mục có 2 chế độ: **Xem** (ô nhập khóa) và **Sửa**. Mở phiếu có sẵn là ở chế độ Xem; phiếu / thẻ mới (F4) mở thẳng ở chế độ Sửa. Danh mục vật tư: F2 / F3 / Esc trong hộp xem – sửa. Dự án – vị trí – hạng mục: chọn trên cây → F2 sửa ở khung phải → F3; Esc đóng khung. Danh mục khác (ĐVT, tổ đội, lý do hủy, danh mục chi phí, kho): chọn dòng → F2 (hoặc nháy đúp / Enter) → sửa ngay trên dòng → F3; Esc thoát sửa.
 
@@ -118,6 +119,13 @@ Mỗi phiếu / thẻ / PO / mục danh mục có 2 chế độ: **Xem** (ô nh�
 | ↑ ↓ / Space / Enter | Chọn dòng / tích chọn / mở | Enter: sang ô tiếp theo, bôi chọn sẵn nội dung; ở ô cuối dòng vật tư thì thêm dòng |
 
 Trên laptop có phím Fn: bấm Fn + F1… nếu máy không nhận. Trên điện thoại không có phím F, vẫn bấm nút như thường.
+
+## 4e. Năm tài chính (từ v3.0)
+
+- Năm tài chính = năm dương lịch (01/01 – 31/12). **Hệ thống → Năm tài chính** (chỉ Quản trị): F4 tạo năm tiếp theo, F5 tạo năm cũ (chỉ tạo năm liền trước / liền sau), F8 xóa năm đầu / năm cuối chưa có phiếu, PO, tiến độ nào. Khi chạy migration 016, các năm đang có dữ liệu + năm hiện tại được tạo sẵn.
+- Ô **chọn năm** ở thanh trên cùng (cạnh ô dự án): danh sách phiếu, PO, báo cáo chỉ lọc trong năm đó (năm hiện tại: mặc định như trước, ví dụ tháng này; năm khác: cả năm). Phiếu, PO, tiến độ mới chỉ chọn được ngày trong năm đang chọn; cơ sở dữ liệu chặn phiếu có ngày thuộc năm chưa tạo. Khóa sổ hiện 12 tháng của năm đang chọn.
+- **Số dư tự chuyển sang năm sau**: tồn kho, tồn quỹ cộng dồn từ phiếu đầu tiên, nên tồn đầu năm 2027 luôn đúng bằng tồn cuối năm 2026, kể cả khi sửa lại phiếu năm 2026. Không chép phiếu, không phải bấm lại. Ví dụ 31/12/2026 kho còn 45 m² Volakas, quỹ 3.200.000 đ → báo cáo tháng 01/2027 có tồn đầu kỳ 45 m², 3.200.000 đ. Thẻ tài sản, PO dở dang, danh mục dùng chung mọi năm (PO cấp 60% năm 2026 vẫn nhận tiếp năm 2027, % cấp cộng dồn).
+- **Chuyển năm** (F10 ở màn Năm tài chính): tạo năm sau (nếu chưa có) + khóa sổ 12 tháng năm đang chọn của mọi dự án. Năm còn phiếu Nháp thì phải ghi sổ hoặc xóa trước. Cần sửa lại tháng nào thì mở khóa ở **Khóa sổ** (ghi lý do), sửa xong khóa lại.
 
 ## 5. Kiểm tra quy tắc không cần Supabase
 
@@ -140,7 +148,7 @@ Kiểm kê kho / CCDC / quỹ trên điện thoại, cài app lên màn hình đ
 - Thứ tự cập nhật: (1) chạy migration mới trên Supabase (nếu có) → (2) triển khai lại Edge Function (nếu có sửa) → (3) đưa web lên.
 - Cập nhật bản mới: `cd web`, `npm run build`, rồi vào Cloudflare → Workers & Pages → btc-thienson → **Create deployment**, tải thư mục `web/dist` (hoặc file zip của nó) lên → **Deploy**.
 - Hạn mức Cloudflare Pages gói Free: 500 lần deploy/tháng, truy cập và băng thông không giới hạn. Vẫn nên xem thử trên máy trước: `npm run build`, `npm run preview`, mở http://localhost:4173.
-- **Không dùng Netlify để dự phòng.** Site `btc-thienson` trên Netlify còn chạy bản v2.2, không hợp với cơ sở dữ liệu đã chạy migration 009–015 (phân quyền, đánh số, bỏ duyệt, Sổ tài sản). Không trỏ CNAME `btc` về `btc-thienson.netlify.app`. Cloudflare trục trặc thì báo người phụ trách, không chuyển sang bản cũ.
+- **Không dùng Netlify để dự phòng.** Site `btc-thienson` trên Netlify còn chạy bản v2.2, không hợp với cơ sở dữ liệu đã chạy migration 009–016 (phân quyền, đánh số, bỏ duyệt, Sổ tài sản). Không trỏ CNAME `btc` về `btc-thienson.netlify.app`. Cloudflare trục trặc thì báo người phụ trách, không chuyển sang bản cũ.
 
 ## 8. Phiên bản
 
@@ -163,5 +171,5 @@ Bản v2.0–v2.2 có lịch sử git riêng (trước khi đưa code lên GitHu
 | v2.2 | 07/12/2026 | Bỏ "Bản đồ tiến độ" và "Thiết lập bản vẽ"; thẻ "% thi công" ở Tổng quan mở báo cáo Tiến độ thi công (migration 008 xóa bảng bản vẽ) |
 | v2.3 | 13/12/2026 | Logo Thiên Sơn Stone Group, tên app "Quản lý Dự án", số phiên bản ở góc menu (lấy từ `web/package.json`); phím tắt F1–F10, Enter chuyển ô; nút Ghi sổ / Nháp ở form phiếu kho; PO không bắt buộc (nhóm "Ngoài PO"), cho phép tồn âm có cảnh báo, xóa được phiếu kho đã ghi sổ, tháng khóa sổ không xóa được phiếu (migration 009); phân quyền dạng tích thay vai trò, bỏ bước duyệt (migration 010, 012); đánh số phiếu kho theo tháng `12.26-NK-001`, cấp số khi ghi sổ, đánh lại số (migration 011); phím tắt cả ở CCDC, Quỹ, Dự án – vị trí |
 | v2.4 | 14/12/2026 | Menu **Tài sản & CCDC** gồm Sổ tài sản & CCDC + Phiếu bàn giao TS, CCDC; danh mục đổi tên **Danh mục vật tư** (bỏ tab CCDC, Tài sản); thẻ tạo trực tiếp ở Sổ, đủ thông tin theo kế toán, giá trị còn lại tự tính theo thời gian phân bổ; phiếu bàn giao bắt buộc người nhận + ngày giờ, giao một phần lô CCDC; nhập thẻ từ Excel; thẻ CCDC / tài sản cũ và mã danh mục chưa có thẻ tự chuyển sang Sổ (migration 013) |
-| v2.6 | 14/12/2026 | Chế độ **Xem / Sửa** cho mọi phiếu (kho, quỹ, bàn giao TS/CCDC), thẻ tài sản, PO, Danh mục vật tư, Dự án – vị trí – hạng mục, Danh mục khác: F2 sửa thẳng cả phiếu đã ghi sổ, F3 ghi theo nút chọn Ghi sổ / Nháp rồi về Xem; phím **Esc** thoát (đang sửa có thay đổi thì hỏi); bỏ nút Bỏ ghi sổ, Hủy phiếu; quỹ tiền mặt được phép âm (cảnh báo); không đổi ngày phiếu sang năm khác (migration 015) |
 | v2.5 | 14/12/2026 | Xóa, lọc đủ ở Cấp vật tư (PO), Danh mục vật tư, Dự án – vị trí – hạng mục, Danh mục khác: chưa phát sinh thì xóa (tích chọn + F8), đã phát sinh thì không; xóa dự án (người có tích Xóa); PO xóa được mọi trạng thái nếu chưa có phiếu kho; tích Xóa cho Danh mục và Dự án, vị trí, hạng mục; bỏ công tắc Đang dùng (trừ dự án); PO lọc theo số / căn cứ / khoảng ngày; Danh mục khác có ô tìm; F1 xem mã vật tư (migration 014) |
+| v3.0 | 14/12/2026 | Gộp v2.6 – v2.8. **Chế độ Xem / Sửa** cho mọi phiếu (kho, quỹ, bàn giao TS/CCDC), thẻ tài sản, PO, Danh mục vật tư, Dự án – vị trí – hạng mục, Danh mục khác: F2 sửa thẳng cả phiếu đã ghi sổ, F3 ghi theo nút chọn Ghi sổ / Nháp rồi về Xem, **Esc** thoát (đang sửa có thay đổi thì hỏi); bỏ nút Bỏ ghi sổ, Hủy phiếu; quỹ được phép âm (cảnh báo); không đổi ngày phiếu sang năm khác (migration 015). **Năm tài chính**: ô chọn năm, tạo / xóa năm, chuyển năm (tạo năm sau + khóa sổ năm cũ), số dư tự chuyển; **Số dư đầu kỳ** (tồn kho, quỹ, tài sản) cho người có Sửa ở Hệ thống; phiếu quỹ loại Số dư đầu kỳ (migration 016). Phím F1–F8 ở mọi menu: báo cáo, Nhật ký, Tiến độ, Người dùng |

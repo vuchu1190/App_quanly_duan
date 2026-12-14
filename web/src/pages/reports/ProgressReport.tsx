@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Alert, Progress, Select, Typography } from 'antd'
 import dayjs from 'dayjs'
+import { ReportKeys } from '../../hotkeys'
 import { useApp, useLookups } from '../../context'
 import { DataTable, ExcelButton, NoProject, PageHeader, ZoneSelect } from '../../components'
 import { fmtDate, fmtPct, fmtQty } from '../../lib/format'
@@ -9,6 +10,7 @@ import { pctColor, projectBuildPct, useProgress } from '../../lib/progress'
 
 // Tiến độ thi công dạng cây: vị trí (nhiều cấp) → hạng mục. % của vị trí cộng dồn cả nhánh con.
 export default function ProgressReport() {
+  const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
   const { projectId, project } = useApp()
   const { zones, workItems, items, units, userName, tree, zoneById } = useLookups()
   const { data, err } = useProgress(projectId, zones, workItems, items, units)
@@ -50,11 +52,12 @@ export default function ProgressReport() {
           { title: '% thi công', value: (r) => Math.round(r.build * 10) / 10 }, { title: 'Ngày cập nhật', value: (r) => fmtDate(r.date) },
           { title: 'Người cập nhật', value: (r) => userName(r.by) }, { title: '% cấp hàng (VT chính)', value: (r) => r.supply === null ? null : Math.round(r.supply * 10) / 10 }]} />} />
       {err && <Alert type="error" message={err} />}
-      <div className="filters">
+      <ReportKeys showFilter={showFilter} setShowFilter={setShowFilter} />
+      {showFilter && <div className="filters">
         <ZoneSelect value={zone} onChange={setZone} style={{ width: 240 }} placeholder="Vị trí (gồm vị trí con)" />
         <Select value={Math.min(open, D)} style={{ width: 200 }} prefix="Mở đến:" onChange={(v) => { localStorage.setItem('progress-open', String(v)); setOpen(v) }}
           options={[...Array.from({ length: D }, (_, i) => ({ value: i, label: levelName(project, i) })), { value: D, label: 'Hạng mục' }]} />
-      </div>
+      </div>}
       <DataTable id="progress" rowKey="key" size="small" loading={!data} dataSource={rows} pagination={false} key={open + ':' + (zone || '') + ':' + rows.length}
         expandable={{ defaultExpandedRowKeys: keys }}
         columns={[

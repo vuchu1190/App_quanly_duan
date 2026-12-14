@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, App as AntApp, Button, Col, DatePicker, Form, Input, InputNumber, Row, Select, Space, Table, Tag, Typography } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { useApp, useLookups } from '../../context'
+import { outsideYear, useApp, useLookups, yearDefaultDate } from '../../context'
 import { AuditFooter, ImageField, ItemSelect, PageHeader, StatusTag, VoucherActions, WiPicker, useMonthLocked } from '../../components'
 import { STOCK_TYPES } from '../../lib/constants'
 import { fmtQty, toISO } from '../../lib/format'
@@ -19,7 +19,8 @@ export default function StockForm() {
   const { id } = useParams()
   const [sp] = useSearchParams()
   const isNew = id === 'new'
-  const { projectId, project, perm, session, isAdmin } = useApp()
+  const { projectId, project, perm, session, isAdmin, year } = useApp()
+  const back = sp.get('back')        // mở từ Số dư đầu kỳ: Esc / sau khi ghi quay lại đó
   const { crews, reasons, itemById, unitName, wiById, tree, itemLabel } = useLookups()
   const { message, modal } = AntApp.useApp()
   const nav = useNavigate()
@@ -33,7 +34,7 @@ export default function StockForm() {
   const [crewIssued, setCrewIssued] = useState<any[]>([])
   const [orig, setOrig] = useState<any[]>([])          // dòng đang lưu của phiếu (để tính tồn khi sửa phiếu đã ghi sổ)
   const [busy, setBusy] = useState(false)
-  const em = useEditMode({ isNew, onExit: () => nav('/stock?type=' + type) })
+  const em = useEditMode({ isNew, onExit: () => nav(back || '/stock?type=' + type) })
   const setDirty = (_?: boolean) => em.setDirty()
   // Ghi (F3) theo trạng thái chọn: Ghi sổ (mặc định với phiếu mới) hoặc Nháp. Phiếu mới bằng F4 kế thừa từ phiếu đang xem (?st=draft).
   const [postMode, setPostMode] = useState(isNew && sp.get('st') !== 'draft')
@@ -51,7 +52,7 @@ export default function StockForm() {
     setPoLines(pl); setPos(ps)
     if (isNew) {
       const po = sp.get('po')
-      form.setFieldsValue({ date: dayjs(), images: [], po_id: po || undefined })
+      form.setFieldsValue({ date: yearDefaultDate(year), images: [], po_id: po || undefined })
       if (po) fillFromPo(po, pl)
       return
     }
@@ -79,11 +80,11 @@ export default function StockForm() {
     if (!rows.length) message.info('PO không còn dòng nào thiếu')
   }
 
-  const canEditPerm = type === 'DK' ? isAdmin : perm('stock', 'edit')
+  const canEditPerm = type === 'DK' ? isAdmin || perm('system', 'edit') : perm('stock', 'edit')
   const locked = useMonthLocked(projectId, v?.date)
   // v2.6: phiếu Nháp và Đã ghi sổ đều sửa được bằng F2 (phiếu Đã hủy thì không)
   const canEdit = !!v && v.status !== 'cancelled' && canEditPerm && !locked
-  const editHint = !canEditPerm ? (type === 'DK' ? 'Chỉ Quản trị sửa tồn đầu kỳ' : 'Cần quyền Sửa ở Phiếu kho') : v?.status === 'cancelled' ? 'Phiếu đã hủy không sửa được' : locked ? 'Tháng của phiếu đã khóa sổ' : ''
+  const editHint = !canEditPerm ? (type === 'DK' ? 'Tồn đầu kỳ cần quyền Sửa ở Hệ thống' : 'Cần quyền Sửa ở Phiếu kho') : v?.status === 'cancelled' ? 'Phiếu đã hủy không sửa được' : locked ? 'Tháng của phiếu đã khóa sổ' : ''
   const editable = em.editing && canEditPerm
   const startEdit = () => { setPostMode(v?.status === 'posted'); em.startEdit() }
   const setLine = (key: string, patch: any) => { setDirty(true); setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l))) }
@@ -122,7 +123,7 @@ export default function StockForm() {
     try {
       const r = await rpc('voucher_save', { p_kind: 'stock', p_id: v?.id ?? null, p_header: header, p_lines: rows, p_post: postMode })
       message.success(r.status === 'posted' ? 'Đã ghi sổ' : 'Đã lưu nháp')
-      if (isNew) nav('/stock/' + r.id, { replace: true })
+      if (isNew) nav('/stock/' + r.id + (back ? '?back=' + encodeURIComponent(back) : ''), { replace: true })
       else { em.stopEdit(); await load() }
     } catch (e: any) { message.error(e.message) } finally { setBusy(false) }
   }
@@ -139,7 +140,7 @@ export default function StockForm() {
   }
   // F8: xóa phiếu đang xem (Nháp / Đã ghi sổ / Đã hủy; người lập hoặc Quản trị; tháng chưa khóa sổ)
   const delOne = useBulkDelete('stock_vouchers', v ? [v] : [], () => nav('/stock?type=' + type), stockDeleteOptions(itemLabel))
-  const canDelete = !!v?.id && ['draft', 'posted', 'cancelled'].includes(v.status) && (perm('stock', 'delete') || (v.status === 'draft' && v.created_by === session?.user.id))
+  const canDelete = !!v?.id && ['draft', 'posted', 'cancelled'].includes(v.status) && (perm('stock', 'delete') || (type === 'DK' && canEditPerm) || (v.status === 'draft' && v.created_by === session?.user.id))
   // F4: phiếu mới cùng loại, kế thừa trạng thái của phiếu đang xem (Nháp → Nháp, còn lại → Ghi sổ)
   const createNext = () => nav(`/stock/new?type=${type}&st=${(v ? v.status === 'draft' : !postMode) ? 'draft' : 'post'}`)
   const addLine = () => { setDirty(true); setLines((ls) => [...ls, type === 'NK' ? blank() : blank(ls[ls.length - 1])]) }
@@ -173,7 +174,7 @@ export default function StockForm() {
     <div className="panel">
       <PageHeader title={v?.no ? `${t.label} ${v.no}` : v ? `${t.label} (Nháp – chưa có số)` : t.label + ' mới'} sub={`${t.flow}${t.approval ? ' · cần Chỉ huy trưởng duyệt' : ''}`} extra={<>
         {v && <StatusTag status={v.status} />}
-        {v && <VoucherActions rpcName="stock_action" record={v} module={type === 'DK' ? '__admin' : 'stock'} editing={em.editing} onDone={load} printUrl={`/print/stock/${v.id}`} />}
+        {v && <VoucherActions rpcName="stock_action" record={v} module={type === 'DK' ? 'system' : 'stock'} editing={em.editing} onDone={load} printUrl={`/print/stock/${v.id}`} />}
       </>} />
       <VoucherFormKeys editing={editable} canEdit={canEdit} editHint={editHint} onEdit={startEdit} postMode={postMode} setPostMode={setPostMode}
         onSave={onSave} busy={busy} onNew={canEditPerm && createNext}
@@ -183,7 +184,7 @@ export default function StockForm() {
       <div className="voucher-form" onKeyDownCapture={enterToNext((box) => { if (!dis) { addLine(); focusLastRow(box) } })}>
       <Form form={form} layout="vertical" disabled={dis} onValuesChange={() => setDirty(true)}>
         <Row gutter={12}>
-          <Col xs={12} md={4}><Form.Item name="date" label="Ngày" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={12} md={4}><Form.Item name="date" label="Ngày" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={outsideYear(v ? dayjs(v.date).year() : year)} /></Form.Item></Col>
           {type === 'NK' && <Col xs={24} md={8}><Form.Item name="po_id" label="PO (không bắt buộc)">
             <Select showSearch allowClear optionFilterProp="label" placeholder="Không theo PO" options={pos.map((p) => ({ value: p.id, label: `${p.no} – ${p.basis}` }))}
               onChange={(val) => { if (val && !lines.some((l) => l.item_id)) fillFromPo(val); else setLines((ls) => ls.map((l) => ({ ...l, po_line_id: undefined }))) }} />

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { App as AntApp, DatePicker, Select } from 'antd'
 import dayjs from 'dayjs'
-import { useApp, useLookups } from '../../context'
+import { ReportKeys } from '../../hotkeys'
+import { useApp, useLookups, useYearRange } from '../../context'
 import { DataTable, ExcelButton, ItemSelect, LevelSelect, NoProject, PageHeader, WiNameSelect, ZoneSelect, useLevel, useLevelColumns } from '../../components'
 import { fmtQty, toISO } from '../../lib/format'
 import { rollup } from '../../lib/tree'
@@ -10,10 +11,12 @@ import { fetchAll, sb } from '../../lib/supabase'
 // Xuất thi công theo vị trí nhiều cấp → hạng mục → vật tư (thực xuất = xuất − trả lại).
 // Gộp từ cấp hạng mục trở lên: chỉ cộng vật tư chính m²; đang lọc một vật tư thì cộng vật tư đó.
 export default function IssueReport() {
+  const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
   const { projectId, project } = useApp()
   const { itemById, unitName, wiById, crews, units, tree } = useLookups()
   const { message } = AntApp.useApp()
-  const [range, setRange] = useState<any>([dayjs().startOf('month'), dayjs()])
+  // v3.0: lọc trong năm tài chính đang chọn (năm khác: cả năm)
+  const [range, setRange, outYear] = useYearRange(() => [dayjs().startOf('month'), dayjs()])
   const [zone, setZone] = useState<string>()
   const [hm, setHm] = useState<string>()
   const [item, setItem] = useState<string>()
@@ -48,15 +51,16 @@ export default function IssueReport() {
       <PageHeader title="Xuất thi công theo vị trí" sub="Thực xuất = Xuất thi công − Thi công trả lại. Xem ở cấp vị trí hoặc hạng mục: chỉ cộng vật tư chính m² (đang lọc một vật tư thì cộng vật tư đó)." extra={
         <ExcelButton name={`xuat-thi-cong-${project?.code}`} rows={rows} cols={[...xcols, { title: 'ĐVT', value: unitOf },
           { title: 'Xuất thi công', key: 'XK' }, { title: 'Trả lại', key: 'TL' }, { title: 'Thực xuất', key: 'net' }]} />} />
-      <div className="filters">
-        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} />
+      <ReportKeys showFilter={showFilter} setShowFilter={setShowFilter} />
+      {showFilter && <div className="filters">
+        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} disabledDate={outYear} allowClear={false} />
         <ZoneSelect value={zone} onChange={setZone} style={{ width: 220 }} placeholder="Vị trí (gồm vị trí con)" />
         <WiNameSelect value={hm} onChange={setHm} />
         <Select allowClear placeholder="Tổ đội" style={{ width: 160 }} value={crew} onChange={setCrew} options={crews.map((c) => ({ value: c.id, label: c.name }))} />
         <ItemSelect value={item} onChange={setItem} />
         {item && <a onClick={() => setItem(undefined)}>Bỏ lọc vật tư</a>}
         <LevelSelect id="issue" value={level} onChange={setLevel} />
-      </div>
+      </div>}
       <DataTable id="issue" rowKey="key" size="small" dataSource={rows} pagination={{ pageSize: 100, hideOnSinglePage: true }}
         columns={[
           ...cols,

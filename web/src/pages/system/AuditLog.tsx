@@ -3,6 +3,7 @@ import { App as AntApp, DatePicker, Select, Table } from 'antd'
 import dayjs from 'dayjs'
 import { useLookups } from '../../context'
 import { PageHeader } from '../../components'
+import { ReportKeys } from '../../hotkeys'
 import { STATUS } from '../../lib/constants'
 import { fmtDateTime } from '../../lib/format'
 import { sb, q } from '../../lib/supabase'
@@ -31,6 +32,7 @@ const ACTION = (a: string) => {
 
 // Nhật ký: không ai sửa hay xóa được
 export default function AuditLog() {
+  const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
   const { userName, profiles } = useLookups()
   const { message } = AntApp.useApp()
   const [rows, setRows] = useState<any[]>([])
@@ -55,11 +57,12 @@ export default function AuditLog() {
   return (
     <div className="panel">
       <PageHeader title="Nhật ký thao tác" sub="500 dòng mới nhất theo bộ lọc. Bấm dấu + để xem giá trị cũ và mới." />
-      <div className="filters">
+      <ReportKeys showFilter={showFilter} setShowFilter={setShowFilter} />
+      {showFilter && <div className="filters">
         <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} />
         <Select allowClear placeholder="Loại bản ghi" style={{ width: 180 }} value={table} onChange={setTable} options={Object.entries(TABLES).map(([value, label]) => ({ value, label }))} />
         <Select allowClear showSearch optionFilterProp="label" placeholder="Người" style={{ width: 180 }} value={user} onChange={setUser} options={profiles.map((p) => ({ value: p.id, label: p.full_name || p.email }))} />
-      </div>
+      </div>}
       <Table rowKey="id" size="small" dataSource={rows} pagination={{ pageSize: 50 }} scroll={{ x: true }} expandable={{ expandedRowRender: diff }} columns={[
         { title: 'Lúc', dataIndex: 'at', render: fmtDateTime },
         { title: 'Người', dataIndex: 'user_id', render: userName },

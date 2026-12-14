@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
 import { App as AntApp, Col, DatePicker, Row, Typography } from 'antd'
 import dayjs from 'dayjs'
-import { useApp, useLookups } from '../../context'
+import { ReportKeys } from '../../hotkeys'
+import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, DataTable } from '../../components'
 import { fmtPct, fmtQty, toISO } from '../../lib/format'
 import { fetchAll, sb } from '../../lib/supabase'
 
 // Tổng trả lại & hủy: theo vật tư, theo lý do hủy, theo tổ đội trả lại
 export default function ReturnCancelReport() {
+  const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
   const { projectId, project } = useApp()
   const { itemById, unitName, reasons, crews } = useLookups()
   const { message } = AntApp.useApp()
-  const [range, setRange] = useState<any>([dayjs().startOf('month'), dayjs()])
+  // v3.0: lọc trong năm tài chính đang chọn (năm khác: cả năm)
+  const [range, setRange, outYear] = useYearRange(() => [dayjs().startOf('month'), dayjs()])
   const [moves, setMoves] = useState<any[]>([])
 
   useEffect(() => {
@@ -44,7 +47,8 @@ export default function ReturnCancelReport() {
         <ExcelButton name={`tra-lai-huy-${project?.code}`} rows={byItem} cols={[{ title: 'Mã', value: (r) => r.item?.code }, { title: 'Tên', value: (r) => r.item?.name },
           { title: 'ĐVT', value: (r) => unitName(r.item?.unit_id) }, { title: 'Nhập từ Kho tổng', key: 'NK' }, { title: 'Thi công trả lại', key: 'TL' }, { title: 'Trả Kho tổng', key: 'TT' },
           { title: 'Xuất hủy', key: 'XH' }, { title: 'Tỷ lệ hủy %', value: (r) => r.rate?.toFixed(2) }, { title: 'Số phiếu hủy', key: 'n' }]} />} />
-      <div className="filters"><DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} /></div>
+      <ReportKeys showFilter={showFilter} setShowFilter={setShowFilter} />
+      {showFilter && <div className="filters"><DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} disabledDate={outYear} allowClear={false} /></div>}
       <DataTable id="return-cancel-1" rowKey="key" size="small" dataSource={byItem} pagination={false} columns={[
         { title: 'Vật tư', key: 'item', sortValue: (r: any) => r.item?.code, render: (_, r) => it(r) }, { title: 'ĐVT', key: 'unit', width: 70, sortValue: (r: any) => unitName(r.item?.unit_id), render: (_, r) => unitName(r.item?.unit_id) },
         { title: 'Nhập từ Kho tổng', dataIndex: 'NK', align: 'right', render: fmtQty }, { title: 'Thi công trả lại', dataIndex: 'TL', align: 'right', render: fmtQty },

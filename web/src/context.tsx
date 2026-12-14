@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
+import dayjs from 'dayjs'
+import type { Dayjs } from 'dayjs'
 import type { Session } from '@supabase/supabase-js'
 import { sb, q, fetchAll } from './lib/supabase'
 import { buildZoneTree } from './lib/tree'
@@ -20,6 +22,9 @@ type Ctx = {
   perm: (module: string, act: Act) => boolean   // có dấu tích (Quản trị: luôn có). DB kiểm lại lần nữa.
   reload: () => Promise<void>
   loading: boolean
+  years: number[]          // năm tài chính đã tạo (v3.0)
+  year: number             // năm đang chọn: danh sách, báo cáo, phiếu mới chỉ trong năm này
+  setYear: (y: number) => void
   recovery: boolean                       // vừa bấm link "Quên mật khẩu" trong email → phải đặt mật khẩu mới
   endRecovery: () => void
 }
@@ -37,6 +42,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [allProjects, setAllProjects] = useState<any[]>([])
   const [projectId, setPid] = useState<string | null>(localStorage.getItem('projectId'))
   const [loading, setLoading] = useState(true)
+  const [years, setYears] = useState<number[]>([])
+  const [yearSel, setYearSel] = useState<number>(Number(localStorage.getItem('fiscalYear')) || dayjs().year())
   const [recovery, setRecovery] = useState(openedFromRecoveryLink)
 
   useEffect(() => {
@@ -48,12 +55,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const reload = useCallback(async () => {
     if (!session) return
     const uid = session.user.id
-    const [p, up, pm, pr] = await Promise.all([
+    const [p, up, pm, pr, fy] = await Promise.all([
       q(sb.from('profiles').select('*').eq('id', uid).maybeSingle()),
       q(sb.from('user_projects').select('project_id').eq('user_id', uid)),
       q(sb.from('user_perms').select('*').eq('user_id', uid)),
       q(sb.from('projects').select('*').order('code')),
+      q(sb.from('fiscal_years').select('year').order('year')).catch(() => []),
     ])
+    setYears(fy.map((x: any) => x.year))
     setProfile(p); setMyProjects(up.map((x: any) => x.project_id)); setAllProjects(pr)
     setPerms(Object.fromEntries(pm.map((x: any) => [x.module, { view: x.can_view, edit: x.can_edit, delete: x.can_delete }])))
     setLoading(false)
@@ -67,12 +76,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const project = projects.find((p) => p.id === pid) || null
   const perm = (module: string, act: Act) => isAdmin || !!perms[module]?.[act]
   const setProjectId = (id: string) => { localStorage.setItem('projectId', id); setPid(id) }
+  // Năm đang chọn phải là năm đã tạo; chưa chọn thì lấy năm hiện tại (hoặc năm cuối)
+  const year = years.includes(yearSel) ? yearSel : years.includes(dayjs().year()) ? dayjs().year() : years[years.length - 1] ?? dayjs().year()
+  const setYear = (y: number) => { localStorage.setItem('fiscalYear', String(y)); setYearSel(y) }
 
   return (
-    <AppCtx.Provider value={{ session, profile, isAdmin, myProjects, perms, projects, allProjects, projectId: pid, project, setProjectId, perm, reload, loading, recovery, endRecovery: () => setRecovery(false) }}>
+    <AppCtx.Provider value={{ session, profile, isAdmin, myProjects, perms, projects, allProjects, projectId: pid, project, setProjectId, perm, reload, years, year, setYear, loading, recovery, endRecovery: () => setRecovery(false) }}>
       {children}
     </AppCtx.Provider>
   )
+}
+
+// ---------- Năm tài chính (v3.0) ----------
+/** Ngày mặc định cho phiếu mới: hôm nay nếu thuộc năm đang chọn, không thì 01/01 của năm đó */
+export const yearDefaultDate = (y: number) => (dayjs().year() === y ? dayjs() : dayjs(`${y}-01-01`))
+/** Ô chọn ngày chỉ cho chọn trong năm y */
+export const outsideYear = (y: number) => (d: Dayjs) => !!d && d.year() !== y
+/**
+ * Khoảng ngày lọc của danh sách / báo cáo, theo năm đang chọn.
+ * Năm hiện tại: dùng khoảng mặc định của màn hình (cắt trong năm); năm khác: cả năm. Đổi năm thì đặt lại.
+ * Trả về [khoảng, đặt khoảng, hàm chặn ngày ngoài năm cho RangePicker].
+ */
+export function useYearRange(def: () => [Dayjs, Dayjs] | null) {
+  const { year } = useApp()
+  const make = (): [Dayjs, Dayjs] => {
+    const s = dayjs(`${year}-01-01`), e = dayjs(`${year}-12-31`)
+    const d = dayjs().year() === year ? def() : null
+    if (!d) return [s, e]
+    return [d[0].isBefore(s) ? s : d[0], d[1].isAfter(e) ? e : d[1]]
+  }
+  const [range, setRange] = useState<any>(make)
+  const [forYear, setForYear] = useState(year)
+  if (forYear !== year) { setForYear(year); setRange(make()) }
+  return [range, setRange, outsideYear(year)] as const
 }
 
 // ---------- Danh mục tra cứu (nạp một lần, có nút tải lại) ----------

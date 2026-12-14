@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { App as AntApp, Select, Table, Tag } from 'antd'
+import { ReportKeys } from '../../hotkeys'
 import { useApp, useLookups } from '../../context'
 import { DataTable, ExcelButton, LevelSelect, NoProject, PageHeader, WiNameSelect, ZoneSelect, useLevel, useLevelColumns } from '../../components'
 import { ITEM_CATS, PO_TYPES } from '../../lib/constants'
@@ -10,6 +11,7 @@ import { fetchAll, sb } from '../../lib/supabase'
 // Tiến độ cấp hàng theo vị trí nhiều cấp → hạng mục → vật tư.
 // Gộp từ cấp hạng mục trở lên chỉ cộng vật tư chính đơn vị m² (khác đơn vị không cộng thẳng).
 export default function SupplyReport() {
+  const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
   const { projectId, project } = useApp()
   const { itemById, unitName, wiById, units, tree } = useLookups()
   const { message } = AntApp.useApp()
@@ -62,13 +64,14 @@ export default function SupplyReport() {
         <ExcelButton name={`tien-do-cap-hang-${project?.code}`} rows={rows} cols={[...xcols, ...(level > D ? [{ title: 'Phân loại', value: (r: any) => ITEM_CATS[r.item?.category] }] : []),
           { title: 'ĐVT', value: unitOf }, { title: 'KL PO', key: 'qty' }, { title: 'Đã nhập', key: 'received' }, { title: 'Đã trả Kho tổng', key: 'returned' },
           { title: 'Đã cấp', key: 'supplied' }, { title: 'Còn thiếu', key: 'remain' }, { title: '%', value: (r) => r.pct?.toFixed(1) }, { title: 'Ngày cần hàng', value: (r) => fmtDate(r.need) }]} />} />
-      <div className="filters">
+      <ReportKeys showFilter={showFilter} setShowFilter={setShowFilter} />
+      {showFilter && <div className="filters">
         <ZoneSelect value={zone} onChange={setZone} style={{ width: 220 }} placeholder="Vị trí (gồm vị trí con)" />
         <WiNameSelect value={hm} onChange={setHm} />
         <Select allowClear placeholder="Phân loại" style={{ width: 130 }} value={cat} onChange={setCat} options={Object.entries(ITEM_CATS).map(([value, label]) => ({ value, label }))} />
         <Select allowClear placeholder="Loại PO" style={{ width: 130 }} value={type} onChange={setType} options={Object.entries(PO_TYPES).map(([value, label]) => ({ value, label }))} />
         <LevelSelect id="supply" value={level} onChange={setLevel} />
-      </div>
+      </div>}
       <DataTable id="supply" rowKey="key" size="small" dataSource={rows} pagination={{ pageSize: 100, hideOnSinglePage: true }}
         summary={() => level <= D && rows.length > 0 ? <Table.Summary.Row>
           <Table.Summary.Cell index={0} colSpan={cols.length + 1}>Tổng (m², VT chính)</Table.Summary.Cell>

@@ -1,17 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
 import { App as AntApp, DatePicker, Table, Tabs } from 'antd'
 import dayjs from 'dayjs'
-import { useApp, useLookups } from '../../context'
+import { cashSigned } from '../../lib/constants'
+import { ReportKeys } from '../../hotkeys'
+import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, DataTable } from '../../components'
 import { fmtDate, fmtMoney, toISO } from '../../lib/format'
 import { fetchAll, sb } from '../../lib/supabase'
 
 // Sổ quỹ tiền mặt (tồn đầu + thu − chi, lũy kế từng dòng) và chi phí theo danh mục
 export default function CashReport() {
+  const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
   const { projectId, project } = useApp()
   const { expenseCats } = useLookups()
   const { message } = AntApp.useApp()
-  const [range, setRange] = useState<any>([dayjs().startOf('month'), dayjs()])
+  // v3.0: lọc trong năm tài chính đang chọn (năm khác: cả năm)
+  const [range, setRange, outYear] = useYearRange(() => [dayjs().startOf('month'), dayjs()])
   const [rows, setRows] = useState<any[]>([])
   const from = toISO(range?.[0]) || '1900-01-01', to = toISO(range?.[1]) || '2999-12-31'
 
@@ -22,9 +26,10 @@ export default function CashReport() {
   }, [projectId, to])
 
   const book = useMemo(() => {
-    let bal = rows.filter((r) => r.date < from).reduce((s, r) => s + (r.type === 'PT' ? 1 : -1) * Number(r.amount), 0)
+    let bal = rows.filter((r) => r.date < from).reduce((s, r) => s + cashSigned(r), 0)
     const out: any[] = [{ key: 'open', date: from, label: 'Tồn quỹ đầu kỳ', bal }]
-    rows.filter((r) => r.date >= from).forEach((r) => { bal += (r.type === 'PT' ? 1 : -1) * Number(r.amount); out.push({ key: r.id, date: r.date, noThu: r.type === 'PT' ? r.no : '', noChi: r.type === 'PC' ? r.no : '', label: `${r.reason} (${r.person})`, thu: r.type === 'PT' ? Number(r.amount) : null, chi: r.type === 'PC' ? Number(r.amount) : null, bal }) })
+    // Số dư đầu kỳ quỹ (DK) ghi ở cột thu (âm được)
+    rows.filter((r) => r.date >= from).forEach((r) => { bal += cashSigned(r); out.push({ key: r.id, date: r.date, noThu: r.type !== 'PC' ? r.no : '', noChi: r.type === 'PC' ? r.no : '', label: r.type === 'DK' ? r.reason : `${r.reason} (${r.person})`, thu: r.type !== 'PC' ? Number(r.amount) : null, chi: r.type === 'PC' ? Number(r.amount) : null, bal }) })
     return out
   }, [rows, from])
   const tThu = book.reduce((s, r) => s + (r.thu || 0), 0), tChi = book.reduce((s, r) => s + (r.chi || 0), 0)
@@ -42,7 +47,8 @@ export default function CashReport() {
   return (
     <div className="panel">
       <PageHeader title="Sổ quỹ & chi phí theo danh mục" sub={project?.name} />
-      <div className="filters"><DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} /></div>
+      <ReportKeys showFilter={showFilter} setShowFilter={setShowFilter} />
+      {showFilter && <div className="filters"><DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} disabledDate={outYear} allowClear={false} /></div>}
       <Tabs items={[
         { key: 'book', label: 'Sổ quỹ tiền mặt', children: <>
           <div style={{ marginBottom: 8 }}><ExcelButton name={`so-quy-${project?.code}-${from}-${to}`} rows={book} cols={[{ title: 'Ngày', value: (r) => fmtDate(r.date) },

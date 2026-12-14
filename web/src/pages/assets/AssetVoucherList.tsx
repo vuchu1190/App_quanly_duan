@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { App as AntApp, Button, DatePicker, Select, Typography } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { useApp, useLookups } from '../../context'
+import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable } from '../../components'
 import { BulkSubmit, useBulkDelete } from '../../importui'
 import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
@@ -19,7 +19,8 @@ export default function AssetVoucherList() {
   const [rows, setRows] = useState<any[]>([])
   const [type, setType] = useState<string>()
   const [status, setStatus] = useState<string>()
-  const [range, setRange] = useState<any>([dayjs().subtract(3, 'month').startOf('month'), dayjs().endOf('month')])
+  // v3.0: lọc trong năm tài chính đang chọn (năm khác: cả năm)
+  const [range, setRange, outYear] = useYearRange(() => [dayjs().subtract(3, 'month').startOf('month'), dayjs().endOf('month')])
   const [tick, setTick] = useState(0)
   const [sel, setSel] = useState<any>(null)
   const [showFilter, setShowFilter] = useState(false)
@@ -59,7 +60,7 @@ export default function AssetVoucherList() {
         { k: 'F8', run: (bulk.keys.length || sel) && (() => bulk.ask(bulk.keys.length ? undefined : [sel])), danger: true, label: bulk.keys.length ? `Xóa (${bulk.keys.length})` : undefined, hint: 'Xóa phiếu Nháp (Quản trị: thêm phiếu Đã hủy)' },
       ]} />
       {showFilter ? <div className="filters">
-        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} />
+        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} disabledDate={outYear} allowClear={false} />
         <Select allowClear placeholder="Loại phiếu" style={{ width: 170 }} value={type} onChange={setType} options={Object.entries(ASSET_TYPES).map(([value, t]) => ({ value, label: t.label }))} />
         <Select allowClear placeholder="Trạng thái" style={{ width: 140 }} value={status} onChange={setStatus} options={Object.entries(STATUS).map(([value, s]) => ({ value, label: s.text }))} />
       </div> : <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>Kỳ {range?.[0] ? `${fmtDate(range[0])} – ${fmtDate(range[1])}` : 'tất cả'} · bấm F5 để lọc</Typography.Text>}
