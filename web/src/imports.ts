@@ -161,7 +161,7 @@ export function useImports() {
     ],
     notes: ['Các dòng cùng "Số phiếu tạm" gộp thành một phiếu; thông tin chung (loại, ngày, PO, tổ đội, lý do...) lấy ở dòng đầu của phiếu.',
       'Loại phiếu: NK (nhập kho dự án), XK (xuất thi công), TL (thi công trả lại kho dự án), TT (trả kho tổng), XH (xuất hủy), DK (tồn đầu kỳ, chỉ Quản trị).',
-      'NK, TT: bắt buộc Số PO (PO đã gửi). Nếu PO có nhiều dòng cùng vật tư thì ghi thêm Mã phân khu + Mã hạng mục để biết trừ dòng nào.',
+      'NK, TT: Số PO không bắt buộc (để trống = hàng Ngoài PO). Có ghi PO thì PO phải đã gửi; PO có nhiều dòng cùng vật tư thì ghi thêm Mã phân khu + Mã hạng mục để biết trừ dòng nào.',
       'XK, TL: bắt buộc Mã tổ đội, Mã phân khu, Mã hạng mục. XH: bắt buộc Mã lý do hủy (VO-VC, VO-CAT, SAI-MAU, THIEU-KK, KHAC). TT: bắt buộc Lý do trả kho tổng.',
       'Mọi phiếu được lưu Nháp. Ảnh đính kèm sau. Kiểm tra xong bấm "Ghi sổ các phiếu nháp" trên danh sách; phiếu làm tồn kho âm vẫn ghi sổ được (xem cảnh báo trước khi ghi).'],
     check: async (rows) => {
@@ -184,7 +184,7 @@ export function useImports() {
         return { n: r.__n, group: g ? 'Phiếu ' + g : undefined, label: `${type ?? txt(h['Loại phiếu'])} · ${txt(r['Mã vật tư'])} × ${txt(r['Số lượng'])}${z ? ' · ' + z.code + (w ? '/' + w.code : '') : ''}`,
           err: errs(!g && 'Thiếu Số phiếu tạm', !type && 'Loại phiếu phải là NK / XK / TL / TT / XH / DK', !d && 'Ngày sai hoặc trống (dd/mm/yyyy)',
             type === 'DK' && !isAdmin && 'Tồn đầu kỳ chỉ Quản trị nhập',
-            (type === 'NK' || type === 'TT') && !txt(h['Số PO']) && 'Phiếu này phải ghi Số PO', txt(h['Số PO']) && !po && `Không thấy PO "${txt(h['Số PO'])}" trong dự án`,
+            txt(h['Số PO']) && !po && `Không thấy PO "${txt(h['Số PO'])}" trong dự án`,
             type === 'NK' && po && !['sent', 'supplying', 'done'].includes(po.status) && 'PO chưa gửi (đang Nháp) hoặc đã đóng',
             needZone && !crew && 'Phải ghi Mã tổ đội đúng', type === 'XH' && !reason && 'Phải ghi Mã lý do hủy đúng', type === 'TT' && !txt(h['Lý do trả kho tổng']) && 'Phải ghi Lý do trả kho tổng',
             !it && `Chưa có vật tư "${txt(r['Mã vật tư'])}"`, (qty === null || qty <= 0) && 'Số lượng phải là số > 0',

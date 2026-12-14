@@ -5,3 +5,5 @@ dist/
 *.log
 ban-moi-netlify.zip
 Claude outputs/
+supabase/.branches/
+supabase/.temp/
