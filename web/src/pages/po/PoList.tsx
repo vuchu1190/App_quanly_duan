@@ -1,16 +1,22 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { App as AntApp, Progress, Select, Tag, Typography } from 'antd'
+import { App as AntApp, DatePicker, Input, Progress, Select, Tag, Typography } from 'antd'
 import { useApp, useLookups } from '../../context'
 import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable, ZoneSelect } from '../../components'
 import { BulkSubmit, ImportButton, useBulkDelete } from '../../importui'
 import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
 import { useImports } from '../../imports'
 import { PO_STATUS, PO_TYPES } from '../../lib/constants'
-import { fmtDate, fmtPct, fmtQty } from '../../lib/format'
+import { fmtDate, fmtPct, fmtQty, toISO } from '../../lib/format'
 import { sb, q } from '../../lib/supabase'
 
 export const pct = (a: number, b: number) => (b > 0 ? (a / b) * 100 : null)
+
+// Xóa PO (v2.5): mọi trạng thái, trừ PO đã có phiếu nhập (rec > 0). DB kiểm lại cả phiếu Nháp gắn PO.
+export const poDeleteOptions = (everyone: boolean) => ({
+  statuses: (r: any) => !(r.rec > 0), everyone, noun: 'PO', name: (r: any) => r.no,
+  note: 'Dòng PO xóa theo. Nội dung PO vẫn lưu trong Nhật ký.',
+})
 
 export default function PoList() {
   const { projectId, perm } = useApp()
@@ -22,6 +28,8 @@ export default function PoList() {
   const [status, setStatus] = useState<string>()
   const [type, setType] = useState<string>()
   const [zone, setZone] = useState<string>()
+  const [text, setText] = useState('')
+  const [range, setRange] = useState<any>(null)
   const [selected, setSelected] = useState<string>()
   const [tick, setTick] = useState(0)
   const [showFilter, setShowFilter] = useState(false)
@@ -36,19 +44,23 @@ export default function PoList() {
   }, [projectId, tick])
 
   const inZone = useMemo(() => (zone ? tree.subtree(zone) : null), [zone, tree])
+  const kw = text.trim().toLowerCase()
   const rows = useMemo(() => pos.filter((p) => (!status || p.status === status) && (!type || p.po_type === type)
+    && (!kw || `${p.no} ${p.basis ?? ''}`.toLowerCase().includes(kw))
+    && (!range?.[0] || (p.date >= toISO(range[0]) && p.date <= toISO(range[1])))
     && (!inZone || lines.some((l) => l.po_id === p.id && inZone.has(l.zone_id)))).map((p) => {
     const ls = lines.filter((l) => l.po_id === p.id)
     const qty = ls.reduce((s, l) => s + Number(l.qty), 0), sup = ls.reduce((s, l) => s + Number(l.supplied), 0)
     const need = ls.map((l) => l.need_date).filter(Boolean).sort()[0]
-    return { ...p, n: ls.length, pct: pct(sup, qty), need }
-  }), [pos, lines, status, type, inZone])
+    const rec = ls.reduce((s, l) => s + Number(l.received || 0), 0)
+    return { ...p, n: ls.length, pct: pct(sup, qty), need, rec }
+  }), [pos, lines, status, type, inZone, kw, range])
 
   const selLines = lines.filter((l) => l.po_id === selected).sort((a, b) => a.sort - b.sort)
   const cur = rows.find((r) => r.id === selected)
   const open = (r: any) => nav('/po/' + r.id)
-  // F8: xóa PO Nháp đã tích (hoặc PO đang chọn). Chỉ QS của dự án; PO đã gửi không xóa được.
-  const bulk = useBulkDelete('pos', rows, () => { setSelected(undefined); setTick((x) => x + 1) }, { statuses: ['draft'], everyone: perm('po', 'delete') })
+  // F8 (v2.5): xóa PO đã tích (hoặc PO đang chọn) ở mọi trạng thái, miễn chưa có phiếu kho (DB kiểm). Cần tích Xóa ở PO.
+  const bulk = useBulkDelete('pos', rows, () => { setSelected(undefined); setTick((x) => x + 1) }, poDeleteOptions(perm('po', 'delete')))
   useRowKeys(rows, selected, { select: (r) => setSelected(r.id), open, toggle: bulk.toggle })
   if (!projectId) return <NoProject />
   return (
@@ -66,14 +78,18 @@ export default function PoList() {
         { k: 'F3', disabled: true, hint: 'Dùng trong form PO' },
         { k: 'F4', run: perm('po', 'edit') && (() => nav('/po/new')), primary: true },
         { k: 'F5', run: () => setShowFilter((x) => !x) },
-        { k: 'F8', run: perm('po', 'delete') && (bulk.keys.length || cur?.status === 'draft') && (() => bulk.ask(bulk.keys.length ? undefined : [cur])), danger: true,
-          label: bulk.keys.length ? `Xóa (${bulk.keys.length})` : undefined, hint: 'Chỉ xóa được PO Nháp' },
+        { k: 'F8', run: perm('po', 'delete') && (bulk.keys.length || (cur && !cur.rec)) && (() => bulk.ask(bulk.keys.length ? undefined : [cur])), danger: true,
+          label: bulk.keys.length ? `Xóa (${bulk.keys.length})` : undefined, hint: 'Xóa PO chưa có phiếu kho. Đã có phiếu nhập thì Đóng PO' },
       ]} />
-      {showFilter && <div className="filters">
+      {showFilter ? <div className="filters">
+        <Input.Search autoFocus placeholder="Tìm số PO / căn cứ" allowClear value={text} onChange={(e) => setText(e.target.value)} style={{ width: 220 }} />
+        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} />
         <Select allowClear placeholder="Trạng thái" style={{ width: 160 }} value={status} onChange={setStatus} options={Object.entries(PO_STATUS).map(([value, s]) => ({ value, label: s.text }))} />
         <Select allowClear placeholder="Loại PO" style={{ width: 130 }} value={type} onChange={setType} options={Object.entries(PO_TYPES).map(([value, label]) => ({ value, label }))} />
         <ZoneSelect value={zone} onChange={setZone} style={{ width: 220 }} placeholder="Vị trí (gồm vị trí con)" />
-      </div>}
+      </div> : <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
+        Kỳ {range?.[0] ? `${fmtDate(range[0])} – ${fmtDate(range[1])}` : 'tất cả'}{status ? ` · ${PO_STATUS[status].text}` : ''}{type ? ` · ${PO_TYPES[type]}` : ''}{zone ? ` · ${tree.path(zone)}` : ''}{kw ? ` · tìm "${text.trim()}"` : ''} · bấm F5 để lọc
+      </Typography.Text>}
       <DataTable id="po-list" rowKey="id" size="small" dataSource={rows} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
         onRow={(r) => ({ onClick: () => setSelected(r.id), onDoubleClick: () => nav('/po/' + r.id), style: { cursor: 'pointer', background: r.id === selected ? ROW_SELECTED_BG : undefined } })}
         columns={[

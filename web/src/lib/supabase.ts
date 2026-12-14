@@ -14,7 +14,9 @@ export function viError(msg: string): string {
   if (/duplicate key.*code/i.test(msg)) return 'Mã đã tồn tại, hãy chọn mã khác'
   if (/duplicate key/i.test(msg)) return 'Dữ liệu bị trùng'
   if (/violates foreign key.*po_line/i.test(msg)) return 'Dòng PO đã có phiếu kho, không xóa được'
-  if (/violates foreign key/i.test(msg)) return 'Bản ghi đang được dùng ở nơi khác, không xóa được'
+  if (/violates foreign key.*expense_categories_parent/i.test(msg)) return 'Nhóm còn mục con, hãy xóa mục con trước'
+  if (/violates foreign key.*on table "(items|assets)"/i.test(msg) && /units/.test(msg)) return 'Đơn vị tính đang dùng ở danh mục vật tư / thẻ tài sản, không xóa được'
+  if (/violates foreign key/i.test(msg)) return 'Đã phát sinh ở PO, phiếu hoặc tiến độ, không xóa được'
   if (/Invalid login credentials/i.test(msg)) return 'Sai email hoặc mật khẩu'
   if (/items_category_chk/.test(msg)) return 'Vật tư phải chọn phân loại VT chính / VT phụ'
   return msg

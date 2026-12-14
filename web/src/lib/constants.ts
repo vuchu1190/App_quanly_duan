@@ -72,8 +72,8 @@ export const ACTS: Record<Act, { label: string; hint: string }> = {
   delete: { label: 'Xóa', hint: 'Xóa phiếu / dữ liệu (người lập luôn xóa được phiếu Nháp của mình)' },
 }
 export const MODULES: { key: string; label: string; acts: Act[]; note?: string }[] = [
-  { key: 'catalog', label: 'Danh mục (vật tư, tổ đội, đơn vị, lý do…)', acts: ['view', 'edit'] },
-  { key: 'zone', label: 'Dự án, vị trí, hạng mục', acts: ['view', 'edit'] },
+  { key: 'catalog', label: 'Danh mục (vật tư, tổ đội, đơn vị, lý do…)', acts: ['view', 'edit', 'delete'], note: 'Xóa = xóa mục chưa phát sinh; người tạo mã vật tư tự xóa được mã của mình' },
+  { key: 'zone', label: 'Dự án, vị trí, hạng mục', acts: ['view', 'edit', 'delete'], note: 'Xóa = xóa dự án, vị trí, hạng mục chưa phát sinh' },
   { key: 'po', label: 'Cấp vật tư (PO)', acts: ['view', 'edit', 'delete'] },
   { key: 'stock', label: 'Phiếu kho', acts: ['view', 'edit', 'delete'] },
   { key: 'asset', label: 'CCDC & Tài sản', acts: ['view', 'edit', 'delete'], note: 'Gồm Sổ tài sản & CCDC và Phiếu bàn giao; Sửa gồm cả cập nhật giá trị còn lại' },

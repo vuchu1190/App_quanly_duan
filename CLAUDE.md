@@ -13,7 +13,7 @@ Bạn là Tech Lead + BA. Tôi ở Ban Thi công, không phải lập trình vi�
 - KISS – YAGNI – DRY. Tái dùng component/mẫu có sẵn; màn hình cùng loại cùng giao diện, cùng phím tắt (`web/src/hotkeys.tsx`).
 - Danh mục nhập một nơi, nơi khác tham chiếu.
 - Phân quyền chặn ở DB (RLS, `has_perm`), không chỉ ẩn nút. Quyền = dự án được làm việc + tích Xem / Sửa / Xóa theo phân hệ; không có bước duyệt. Tính năng mới nêu rõ cần quyền gì ở phân hệ nào.
-- Xóa phiếu theo HUONG_DAN mục 4 (tháng khóa sổ không xóa, Nhật ký giữ nội dung). Danh mục, thẻ tài sản đã dùng → Ngừng dùng / Thanh lý, không xóa.
+- Xóa phiếu theo HUONG_DAN mục 4 (tháng khóa sổ không xóa, Nhật ký giữ nội dung). Danh mục, dự án, vị trí, hạng mục, PO: chưa phát sinh thì xóa, đã phát sinh thì không (không dùng "Ngừng dùng", trừ dự án); thẻ tài sản đã có phiếu → Thanh lý.
 - DB: không sửa migration cũ, thêm file số tiếp theo; đầu file ghi cách chuyển dữ liệu cũ + cách quay lại; thêm kiểm tra vào `supabase/test/run.mjs`.
 - Không đưa `service_role` key vào web, không commit `.env*`.
 - Hiển thị: tiền 1.234.567 (làm tròn từng dòng rồi cộng); KL tối đa 2 số lẻ + đơn vị; ngày dd/mm/yyyy. Màn hình dùng ở công trường phải dùng tốt trên điện thoại.

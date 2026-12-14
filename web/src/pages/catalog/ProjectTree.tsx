@@ -30,6 +30,7 @@ export default function ProjectTree() {
   const [expanded, setExpanded] = useState<Key[] | null>(null)
   const [form] = Form.useForm()
   const editable = perm('zone', 'edit')
+  const deletable = perm('zone', 'delete')
   const imp = useImports()
 
   // Cây hiển thị; khi tìm kiếm chỉ giữ nút khớp và các nút cha của nó
@@ -82,9 +83,14 @@ export default function ProjectTree() {
     } catch (e: any) { message.error(e.message) }
   }
 
-  // Chỉ xóa được khi chưa dùng ở PO / phiếu / tiến độ (DB chặn bằng khóa ngoại)
+  // v2.5: xóa được khi chưa phát sinh ở PO / phiếu / tiến độ (DB chặn). Cần tích Xóa ở "Dự án, vị trí, hạng mục".
   const del = async () => {
     const { type, id } = sel!
+    if (type === 'project') {
+      try { await rpc('project_delete', { p_id: id }); setSel(null); await reloadApp(); message.success('Đã xóa dự án') }
+      catch (e: any) { message.error(e.message) }
+      return
+    }
     if (type === 'zone') {
       const nz = tree.children(id!).length, nw = tree.wiOf(id!).length
       if (nz || nw) { message.warning(`Vị trí còn ${nz} vị trí con, ${nw} hạng mục. Hãy xóa chúng trước`); return }
@@ -93,19 +99,21 @@ export default function ProjectTree() {
       await q(sb.from(type === 'zone' ? 'zones' : 'work_items').delete().eq('id', id!))
       await reload(); setSel(null); message.success('Đã xóa')
     } catch (e: any) {
-      message.error(/đang được dùng/.test(e.message) ? 'Đã có PO, phiếu hoặc cập nhật tiến độ, không xóa được. Hãy tắt Đang dùng.' : e.message)
+      message.error(e.message)
     }
   }
 
   const selZone = sel?.type === 'zone' && sel.id ? sel.id : null
   const lvl = sel?.type === 'zone' ? (sel.id ? tree.depth(sel.id) : sel.parent ? tree.depth(sel.parent) + 1 : 0) : 0
   const canSave = !!sel && (sel.type === 'project' ? isAdmin : editable)
-  const canDel = !!sel && sel.type !== 'project' && !!sel.id && editable
+  const canDel = !!sel && !!sel.id && deletable
+  const delTitle = sel?.type === 'project' ? `Xóa dự án ${project?.code}? Vị trí, hạng mục và kho dự án (còn trống) bị xóa theo.`
+    : sel?.type === 'zone' ? 'Xóa vị trí này?' : 'Xóa hạng mục này?'
   if (!project && !isAdmin) return <NoProject />
   return (
     <div className="panel">
       <PageHeader title="Dự án, vị trí, hạng mục"
-        sub="Vị trí chia bao nhiêu cấp cũng được (Tháp → Tầng → Căn → Phòng). Hạng mục (◆) gắn ở vị trí nào cũng được, là nơi nhận PO, phiếu, tiến độ. Không xóa được thứ đã có PO hay phiếu, chỉ tắt Đang dùng." extra={<>
+        sub="Vị trí chia bao nhiêu cấp cũng được (Tháp → Tầng → Căn → Phòng). Hạng mục (◆) gắn ở vị trí nào cũng được, là nơi nhận PO, phiếu, tiến độ. Dự án, vị trí, hạng mục đã phát sinh PO, phiếu, tiến độ thì không xóa được." extra={<>
         {isAdmin && <Button icon={<PlusOutlined />} onClick={() => open({ type: 'project' })}>Thêm dự án</Button>}
         {project && editable && <Button icon={<PlusOutlined />} onClick={() => open({ type: 'zone', parent: null })}>Thêm vị trí cấp 1</Button>}
         {project && editable && <Button onClick={() => setLevels(true)}>Tên các cấp</Button>}
@@ -118,8 +126,8 @@ export default function ProjectTree() {
         { k: 'F3', run: canSave && save, primary: true, label: 'Lưu' },
         { k: 'F4', run: project && editable && (() => open({ type: 'zone', parent: selZone })), label: selZone ? 'Vị trí con' : 'Vị trí cấp 1', hint: 'Thêm vị trí (đang chọn vị trí thì thêm vị trí con)' },
         { k: 'F5', run: () => document.querySelector<HTMLInputElement>('.tree-search input')?.focus(), label: 'Tìm' },
-        { k: 'F8', run: canDel && (() => modalApi.confirm({ title: sel.type === 'zone' ? 'Xóa vị trí này?' : 'Xóa hạng mục này?', okText: 'Xóa', okButtonProps: { danger: true }, cancelText: 'Thôi', onOk: del })), danger: true,
-          hint: 'Xóa vị trí / hạng mục chưa có PO, phiếu, tiến độ' },
+        { k: 'F8', run: canDel && (() => modalApi.confirm({ title: delTitle, okText: 'Xóa', okButtonProps: { danger: true }, cancelText: 'Thôi', onOk: del })), danger: true,
+          hint: 'Xóa dự án / vị trí / hạng mục chưa phát sinh PO, phiếu, tiến độ (cần tích Xóa)' },
       ]} />
       <Row gutter={16}>
         <Col xs={24} md={12}>
@@ -161,7 +169,6 @@ export default function ProjectTree() {
                     <Col span={14}><Form.Item name="name" label="Tên" rules={[{ required: true }]}><Input placeholder="Tầng 05" /></Form.Item></Col></Row>
                   <Row gutter={8}><Col span={16}><Form.Item name="parent_id" label="Vị trí cha (trống = cấp 1)"><ZoneSelect style={{ width: '100%' }} /></Form.Item></Col>
                     <Col span={8}><Form.Item name="sort" label="Thứ tự"><InputNumber style={{ width: '100%' }} /></Form.Item></Col></Row>
-                  <Form.Item name="active" label="Đang dùng" valuePropName="checked"><Switch /></Form.Item>
                 </>}
                 {sel.type === 'wi' && <>
                   <Row gutter={8}><Col span={8}><Form.Item name="code" label="Mã" rules={[{ required: true }]} extra="Đặt giống nhau ở mọi tầng để lọc xuyên tầng"><Input placeholder="SWC" /></Form.Item></Col>
@@ -169,7 +176,6 @@ export default function ProjectTree() {
                   <Row gutter={8}><Col span={8}><Form.Item name="unit" label="Đơn vị"><Input /></Form.Item></Col>
                     <Col span={8}><Form.Item name="design_qty" label="KL thiết kế"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item></Col>
                     <Col span={8}><Form.Item name="sort" label="Thứ tự"><InputNumber style={{ width: '100%' }} /></Form.Item></Col></Row>
-                  <Form.Item name="active" label="Đang dùng" valuePropName="checked"><Switch /></Form.Item>
                 </>}
               </Form>
               </div>
@@ -178,9 +184,8 @@ export default function ProjectTree() {
                 {selZone && editable && <Button icon={<PlusOutlined />} onClick={() => open({ type: 'zone', parent: selZone })}>Vị trí con</Button>}
                 {selZone && editable && <Button icon={<PlusOutlined />} onClick={() => open({ type: 'wi', parent: selZone })}>Hạng mục</Button>}
                 {selZone && editable && <Button icon={<CopyOutlined />} onClick={() => setClone(selZone)}>Nhân bản</Button>}
-                {sel.type !== 'project' && sel.id && editable && (
-                  <Popconfirm title={sel.type === 'zone' ? 'Xóa vị trí này? Vùng vẽ của vị trí trên bản vẽ cũng bị xóa.' : 'Xóa hạng mục này?'}
-                    okText="Xóa" cancelText="Thôi" onConfirm={del}>
+                {canDel && (
+                  <Popconfirm title={delTitle} okText="Xóa" okButtonProps={{ danger: true }} cancelText="Thôi" onConfirm={del}>
                     <Button danger icon={<DeleteOutlined />}>Xóa</Button>
                   </Popconfirm>
                 )}

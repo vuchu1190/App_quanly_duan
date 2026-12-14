@@ -89,14 +89,18 @@ function ImportModal({ def, onClose }: { def: ImportDef; onClose: (done?: boolea
 //  warn() trả về các cảnh báo (ví dụ tồn kho sẽ âm) để hiện trong hộp xác nhận.
 const DELETABLE = ['draft', 'cancelled']
 export function useBulkDelete(table: string, rows: any[], onDone: () => void,
-  opt: { statuses?: string[]; everyone?: boolean; warn?: (picked: any[]) => Promise<string[]> } = {}) {
+  opt: { statuses?: string[] | 'all' | ((r: any) => boolean); everyone?: boolean; warn?: (picked: any[]) => Promise<string[]>
+    noun?: string; name?: (r: any) => string; note?: string } = {}) {
   const { isAdmin } = useApp()
   const { modal } = AntApp.useApp()
   const [keys, setKeys] = useState<any[]>([])
   const [busy, setBusy] = useState(false)
+  // v2.5: dùng chung cho danh mục, dự án, PO (statuses: 'all' = mọi dòng; DB tự chặn mục đã phát sinh)
   const statuses = opt.statuses ?? DELETABLE
+  const can = (r: any) => typeof statuses === 'function' ? statuses(r) : statuses === 'all' || statuses.includes(r.status)
+  const noun = opt.noun ?? 'phiếu', name = opt.name ?? vname
   const enabled = isAdmin || !!opt.everyone
-  const picked = rows.filter((r) => keys.includes(r.id) && statuses.includes(r.status))
+  const picked = rows.filter((r) => keys.includes(r.id) && can(r))
   const run = async (list: any[]) => {
     setBusy(true)
     const fails: string[] = []
@@ -104,38 +108,38 @@ export function useBulkDelete(table: string, rows: any[], onDone: () => void,
     for (const r of list) {
       try {
         const del = await q<any[]>(sb.from(table).delete().eq('id', r.id).select('id'))
-        if (del.length) ok++; else fails.push(`${vname(r)}: Bạn không có quyền xóa phiếu này (cần quyền Xóa, hoặc là người lập phiếu Nháp)`)
-      } catch (e: any) { fails.push(`${vname(r)}: ${e.message}`) }
+        if (del.length) ok++; else fails.push(`${name(r)}: ${noun === 'phiếu' ? 'Bạn không có quyền xóa phiếu này (cần quyền Xóa, hoặc là người lập phiếu Nháp)' : 'Bạn không có quyền xóa (cần tích Xóa)'}`)
+      } catch (e: any) { fails.push(`${name(r)}: ${e.message}`) }
     }
     setBusy(false); setKeys([]); onDone()
     modal[fails.length ? 'warning' : 'success']({
-      title: `Đã xóa ${ok}/${list.length} phiếu`, width: 640,
-      content: fails.length ? <><p>Các phiếu chưa xóa được:</p><ul>{fails.map((f) => <li key={f}>{f}</li>)}</ul></> : undefined,
+      title: `Đã xóa ${ok}/${list.length} ${noun}`, width: 640,
+      content: fails.length ? <><p>Các {noun} chưa xóa được:</p><ul>{fails.map((f) => <li key={f}>{f}</li>)}</ul></> : undefined,
     })
   }
   // Hỏi xác nhận rồi xóa. list: phiếu cần xóa (mặc định các phiếu đã tích)
   const ask = async (list: any[] = picked) => {
-    list = list.filter((r) => statuses.includes(r.status))
+    list = list.filter(can)
     if (!list.length || busy) return
     const warns = opt.warn ? await opt.warn(list).catch(() => []) : []
     const posted = list.filter((r) => r.status === 'posted').length
     modal.confirm({
-      title: `Xóa ${list.length} phiếu?`, width: 560, okText: 'Xóa', okButtonProps: { danger: true }, cancelText: 'Thôi',
+      title: `Xóa ${list.length} ${noun}?`, width: 560, okText: 'Xóa', okButtonProps: { danger: true }, cancelText: 'Thôi',
       content: <>
-        <p style={{ margin: '4px 0' }}>{list.map(vname).join(', ')}</p>
+        <p style={{ margin: '4px 0' }}>{list.map(name).join(', ')}</p>
         {posted > 0 && <p style={{ margin: '4px 0' }}>Có {posted} phiếu Đã ghi sổ: tồn kho được tính lại ngay.</p>}
         {warns.length > 0 && <Alert type="warning" showIcon style={{ margin: '8px 0' }} message="Sau khi xóa, tồn kho bị âm:" description={<ul style={{ margin: 0, paddingLeft: 18 }}>{warns.map((w) => <li key={w}>{w}</li>)}</ul>} />}
-        <b>Xóa xong không khôi phục được.</b> Nội dung phiếu vẫn lưu trong Nhật ký.
+        <b>Xóa xong không khôi phục được.</b> {opt.note ?? `Nội dung ${noun} vẫn lưu trong Nhật ký.`}
       </>,
       onOk: () => run(list),
     })
   }
   if (!enabled) return { rowSelection: undefined, button: null, ask: () => {}, keys: [] as any[], toggle: () => {} }
-  const toggle = (r: any) => { if (statuses.includes(r.status)) setKeys((k) => (k.includes(r.id) ? k.filter((x) => x !== r.id) : [...k, r.id])) }
+  const toggle = (r: any) => { if (can(r)) setKeys((k) => (k.includes(r.id) ? k.filter((x) => x !== r.id) : [...k, r.id])) }
   return {
     rowSelection: {
       selectedRowKeys: keys, onChange: setKeys, columnWidth: 36,
-      getCheckboxProps: (r: any) => ({ disabled: !statuses.includes(r.status), title: statuses.includes(r.status) ? '' : 'Phiếu ở trạng thái này không xóa được' }),
+      getCheckboxProps: (r: any) => ({ disabled: !can(r), title: can(r) ? '' : `${noun[0].toUpperCase() + noun.slice(1)} này không xóa được` }),
     },
     button: picked.length > 0 && <Button danger icon={<DeleteOutlined />} loading={busy} onClick={() => ask()}>Xóa đã chọn ({picked.length})</Button>,
     ask, keys, toggle,

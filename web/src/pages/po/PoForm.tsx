@@ -8,7 +8,7 @@ import { AuditFooter, ImageField, ItemSelect, PageHeader, StatusTag, WiNameSelec
 import { PO_STATUS, PO_TYPES } from '../../lib/constants'
 import { fmtPct, fmtQty, toISO } from '../../lib/format'
 import { rpc, sb, q } from '../../lib/supabase'
-import { pct } from './PoList'
+import { pct, poDeleteOptions } from './PoList'
 import { HotkeyBar, enterToNext, focusField, focusLastRow } from '../../hotkeys'
 import { useBulkDelete } from '../../importui'
 
@@ -76,8 +76,9 @@ export default function PoForm() {
   const totalQty = lines.reduce((s, l) => s + (Number(l.qty) || 0), 0)
   const canEdit = editable || isNew
   const addLine = () => setLines((ls) => [...ls, newLine(ls[ls.length - 1])])
-  // F8: chỉ xóa được PO Nháp (DB chặn PO đã gửi)
-  const delOne = useBulkDelete('pos', po ? [po] : [], () => nav('/po'), { statuses: ['draft'], everyone: true })
+  // F8 (v2.5): xóa PO chưa có phiếu kho, mọi trạng thái (DB kiểm)
+  const rec = Object.values(prog).reduce((s: number, x: any) => s + Number(x?.received || 0), 0)
+  const delOne = useBulkDelete('pos', po ? [{ ...po, rec }] : [], () => nav('/po'), poDeleteOptions(true))
   return (
     <div className="panel">
       <PageHeader title={isNew ? 'PO mới' : `PO ${po?.no ?? ''}`} sub={project?.name} extra={<>
@@ -94,7 +95,7 @@ export default function PoForm() {
         { k: 'F3', run: canEdit && onSave, primary: true, loading: busy, label: 'Lưu' },
         { k: 'F4', run: perm('po', 'edit') && (() => nav('/po/new')) },
         { k: 'F5', disabled: true, hint: 'Dùng ở danh sách PO' },
-        { k: 'F8', run: po?.status === 'draft' && perm('po', 'delete') && (() => delOne.ask([po])), danger: true, hint: 'Chỉ xóa được PO Nháp' },
+        { k: 'F8', run: po && !rec && perm('po', 'delete') && (() => delOne.ask([{ ...po, rec }])), danger: true, hint: 'Xóa PO chưa có phiếu kho. Đã có phiếu nhập thì Đóng PO' },
       ]} />
       {po && po.status !== 'draft' && po.status !== 'closed' && <Alert style={{ marginBottom: 12 }} type="info" showIcon message="PO đã gửi: được tăng / giảm khối lượng và thêm dòng; không xóa được dòng đã có phiếu nhập. Phát sinh lớn nên lập PO loại Phát sinh." />}
       <div className="voucher-form" onKeyDownCapture={enterToNext((box) => { if (canEdit) { addLine(); focusLastRow(box) } })}>

@@ -508,5 +508,65 @@ await ok('Thẻ chưa có phiếu xóa được', async () => {
   await as('cbkt', 'select asset_delete($1)', [id]); eq(await cardOf(id), undefined, 'đã xóa')
 })
 
+console.log('014 – Xóa danh mục, dự án, vị trí, hạng mục, PO')
+await as('admin', `update crews set active=false where id=$1`, [CREW])
+await db.exec(readFileSync(new URL('../migrations/014_catalog_delete.sql', import.meta.url), 'utf8'))
+await ok('014: tổ đội đang tắt được bật lại; CCDC cũ trong danh mục (chưa phát sinh) vẫn Ngừng', async () => {
+  eq((await one('admin', 'select active from crews where id=$1', [CREW])).active, true, 'tổ đội')
+  eq((await one('admin', 'select active from items where id=$1', [MC01])).active, false, 'MC01')
+})
+const rows = async (u, sql, p) => (await as(u, sql, p)).length
+await ok('014: ai có Sửa ở Danh mục / Vị trí được tự tích Xóa', async () => {
+  eq((await perm('qs', 'zone')).can_delete, true, 'QS vị trí'); eq((await perm('cbkt', 'catalog')).can_delete, true, 'CBKT danh mục')
+  eq((await perm('cbkt', 'zone')).can_delete, false, 'CBKT vị trí (chỉ Xem)'); eq((await perm('tq', 'catalog')).can_delete, false, 'Thủ quỹ danh mục')
+})
+await throws('Vật tư đã có phiếu không xóa được', () => as('qs', 'delete from items where id=$1', [VT]), /foreign key/)
+await ok('Vật tư chưa dùng: người tạo tự xóa được; người không có quyền thì không xóa được', async () => {
+  const m2 = (await one('admin', `select id from units where code='m2'`)).id
+  const a = (await one('cbkt', `insert into items(kind,code,name,unit_id,category) values('VT','NHAM-01','Nhập nhầm',$1,'CHINH') returning id`, [m2])).id
+  eq(await rows('tq', 'delete from items where id=$1 returning id', [a]), 0, 'Thủ quỹ')
+  eq(await rows('cbkt', 'delete from items where id=$1 returning id', [a]), 1, 'người tạo')
+})
+await throws('ĐVT đã dùng không xóa được', () => as('qs', `delete from units where code='m2'`), /foreign key/)
+await throws('Tổ đội đã có phiếu không xóa được', () => as('qs', 'delete from crews where id=$1', [CREW]), /foreign key/)
+await ok('Tổ đội chưa dùng xóa được (cần tích Xóa ở Danh mục)', async () => {
+  const c = (await one('qs', `insert into crews(code,name) values('TD-NHAM','Nhầm') returning id`)).id
+  eq(await rows('tq', 'delete from crews where id=$1 returning id', [c]), 0, 'Thủ quỹ')
+  eq(await rows('qs', 'delete from crews where id=$1 returning id', [c]), 1, 'QS')
+})
+await throws('PO đã có phiếu kho không xóa được', () => as('qs', 'delete from pos where id=$1', [PO]), /đã có phiếu kho/)
+await ok('PO đã gửi / đã đóng nhưng chưa có phiếu: xóa được, dòng PO xóa theo', async () => {
+  for (const close of [false, true]) {
+    const id = (await one('qs', `insert into pos(project_id,basis) values($1,'xóa thử') returning id`, [P])).id
+    await as('qs', `insert into po_lines(po_id,zone_id,work_item_id,item_id,qty) values($1,$2,$3,$4,5)`, [id, Z, W, VT])
+    await as('qs', `select po_action($1,'send')`, [id]); if (close) await as('qs', `select po_action($1,'close')`, [id])
+    eq(await rows('qs', 'delete from pos where id=$1 returning id', [id]), 1, close ? 'PO đóng' : 'PO đã gửi')
+    eq((await one('admin', 'select count(*) c from po_lines where po_id=$1', [id])).c, 0, 'dòng PO')
+  }
+})
+await throws('Hạng mục đã có phiếu không xóa được', () => as('qs', 'delete from work_items where id=$1', [W]), /foreign key/)
+await ok('Vị trí, hạng mục chưa dùng: cần tích Xóa (không còn dùng tích Sửa)', async () => {
+  const z = (await one('qs', `insert into zones(project_id,code,name) values($1,'PK-NHAM','Nhầm') returning id`, [P])).id
+  await as('admin', `update user_perms set can_delete=false where user_id=$1 and module='zone'`, [U.qs])
+  eq(await rows('qs', 'delete from zones where id=$1 returning id', [z]), 0, 'chỉ có Sửa')
+  await as('admin', `update user_perms set can_delete=true where user_id=$1 and module='zone'`, [U.qs])
+  eq(await rows('qs', 'delete from zones where id=$1 returning id', [z]), 1, 'có Xóa')
+})
+await throws('Dự án đã phát sinh không xóa được', () => as('admin', 'select project_delete($1)', [P]), /đã phát sinh PO, phiếu kho/)
+await ok('Dự án chưa phát sinh: người có tích Xóa (không phải Quản trị) xóa được, kèm vị trí, hạng mục, kho dự án', async () => {
+  const p = (await one('admin', `insert into projects(code,name) values('DA-NHAM','Nhầm') returning id, warehouse_id`)).id
+  await as('admin', 'insert into user_projects values ($1,$2),($3,$2)', [U.qs, p, U.cbkt])
+  const t = (await one('qs', `insert into zones(project_id,code,name) values($1,'T1','Tháp 1') returning id`, [p])).id
+  const f = (await one('qs', `insert into zones(project_id,parent_id,code,name) values($1,$2,'T05','Tầng 5') returning id`, [p, t])).id
+  await as('qs', `insert into work_items(zone_id,code,name,design_qty) values($1,'SAN','Sàn',10)`, [f])
+  const wh = (await one('admin', 'select warehouse_id w from projects where id=$1', [p])).w
+  await throws('  CBKT (không có tích Xóa) không xóa được dự án', () => as('cbkt', 'select project_delete($1)', [p]), /quyền/)
+  await as('qs', 'select project_delete($1)', [p])
+  eq((await one('admin', 'select count(*) c from projects where id=$1', [p])).c, 0, 'dự án')
+  eq((await one('admin', 'select count(*) c from zones where project_id=$1', [p])).c, 0, 'vị trí')
+  eq((await one('admin', 'select count(*) c from warehouses where id=$1', [wh])).c, 0, 'kho dự án')
+  eq((await one('admin', `select count(*) c from audit_log where table_name='projects' and action='delete' and record_id=$1`, [p])).c, 1, 'nhật ký')
+})
+
 console.log(`\n${pass} đạt, ${fail} lỗi`)
 process.exit(fail ? 1 : 0)

@@ -66,7 +66,7 @@ export function ItemSelect({ value, onChange, kinds = ['VT'], disabled, style, o
 }
 
 // Form vật tư / CCDC / tài sản (popup tạo nhanh dùng chung)
-export function ItemModal({ record, kinds, onClose, quick }: { record?: any; kinds?: string[]; onClose: (saved?: any) => void; quick?: boolean }) {
+export function ItemModal({ record, kinds, onClose, quick, readOnly }: { record?: any; kinds?: string[]; onClose: (saved?: any) => void; quick?: boolean; readOnly?: boolean }) {
   const { units, items, reload } = useLookups()
   const { message } = AntApp.useApp()
   const [form] = Form.useForm()
@@ -91,8 +91,9 @@ export function ItemModal({ record, kinds, onClose, quick }: { record?: any; kin
   }
   const m2 = units.find((u) => u.code === 'm2')?.id
   return (
-    <Modal open title={record?.id ? 'Sửa danh mục' : quick ? 'Thêm nhanh' : 'Thêm danh mục'} onOk={save} confirmLoading={saving} onCancel={() => onClose()} okText="Lưu" cancelText="Hủy" destroyOnHidden>
-      <Form form={form} layout="vertical" initialValues={record || { kind: kinds?.[0] || 'VT', unit_id: m2, category: 'CHINH', images: [] }}>
+    <Modal open title={readOnly ? 'Xem danh mục' : record?.id ? 'Sửa danh mục' : quick ? 'Thêm nhanh' : 'Thêm danh mục'} onOk={save} confirmLoading={saving} onCancel={() => onClose()} okText="Lưu" cancelText={readOnly ? 'Đóng' : 'Hủy'}
+      okButtonProps={{ style: readOnly ? { display: 'none' } : undefined }} destroyOnHidden>
+      <Form form={form} layout="vertical" disabled={readOnly} initialValues={record || { kind: kinds?.[0] || 'VT', unit_id: m2, category: 'CHINH', images: [] }}>
         <Form.Item name="kind" label="Loại" rules={[{ required: true }]}>
           <Select disabled={!!record?.id || (kinds && kinds.length === 1)} options={Object.entries(ITEM_KINDS).filter(([k]) => !kinds || kinds.includes(k)).map(([value, label]) => ({ value, label }))} />
         </Form.Item>

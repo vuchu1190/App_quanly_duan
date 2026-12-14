@@ -9,7 +9,7 @@ App gồm 2 phần, giống một cửa hàng: **Supabase** là cái kho (lưu d
    - Database password: đặt mật khẩu mạnh và cất giữ (app không cần, chỉ để quản trị).
 2. Đợi dự án tạo xong, vào **SQL Editor → New query**:
    - Mở file `supabase/migrations/001_schema.sql`, copy toàn bộ, dán vào, bấm **Run**.
-   - Làm tương tự lần lượt với `002_storage.sql`, `003_images_optional.sql`, `004_progress.sql`, `005_admin_users.sql`, `006_voucher_delete.sql`, `007_zone_tree.sql`, `008_drop_drawings.sql`, `009_voucher_rules.sql`, `010_permissions.sql`, `011_numbering.sql`, `012_no_approval.sql`, `013_asset_register.sql`. Mỗi file chỉ chạy **một lần**.
+   - Làm tương tự lần lượt với `002_storage.sql`, `003_images_optional.sql`, `004_progress.sql`, `005_admin_users.sql`, `006_voucher_delete.sql`, `007_zone_tree.sql`, `008_drop_drawings.sql`, `009_voucher_rules.sql`, `010_permissions.sql`, `011_numbering.sql`, `012_no_approval.sql`, `013_asset_register.sql`, `014_catalog_delete.sql`. Mỗi file chỉ chạy **một lần**.
 3. Vào **Project Settings → API** (hoặc **Connect**), copy 2 giá trị:
    - `Project URL` (dạng `https://xxxx.supabase.co`)
    - `anon public` key (chuỗi dài bắt đầu bằng `eyJ...` hoặc `sb_publishable_...`). Khóa này được phép nằm trong web; dữ liệu đã được khóa theo quyền ở cơ sở dữ liệu.
@@ -58,7 +58,12 @@ Các quy tắc nằm ở tầng dữ liệu nên không ai lách được qua gi
 - Xóa phiếu kho (từ v2.3): người lập hoặc Quản trị xóa được phiếu Nháp, Đã ghi sổ, Đã hủy (tích chọn rồi bấm F8). Xóa xong không khôi phục, nội dung phiếu vẫn lưu trong Nhật ký. Xóa phiếu nhập có gắn PO thì % cấp của PO tự tính lại.
 - Tồn kho được phép âm (từ v2.3): ghi sổ / bỏ ghi / xóa phiếu làm tồn âm vẫn làm được, app hiện cảnh báo trước. Tồn quỹ tiền mặt vẫn không cho âm.
 - Tháng đã khóa sổ: không tạo, sửa, bỏ ghi sổ hay xóa phiếu nào có ngày trong tháng đó.
-- Vị trí / hạng mục: xóa được khi chưa có PO, phiếu, tiến độ; vị trí phải xóa hết vị trí con và hạng mục trước. Đã dùng thì tắt Đang dùng.
+- Xóa danh mục, dự án, vị trí, hạng mục, PO (từ v2.5): **chưa phát sinh thì xóa được, đã phát sinh thì không xóa** (cơ sở dữ liệu chặn, app báo lý do). Không còn công tắc "Đang dùng" ở danh mục, vị trí, hạng mục (dự án vẫn có).
+  - Danh mục vật tư, Danh mục khác (ĐVT, tổ đội, lý do hủy, danh mục chi phí): tích chọn rồi F8, cần tích Xóa ở Danh mục; người tạo mã vật tư tự xóa được mã của mình. Kho: chỉ Quản trị. Ví dụ mã `DA-GR-018` tạo nhầm, chưa lên PO / phiếu → xóa được; mã đã xuất 120 m² cho tổ đội → không xóa.
+  - Vị trí / hạng mục: cần tích Xóa ở "Dự án, vị trí, hạng mục"; vị trí phải xóa hết vị trí con và hạng mục trước.
+  - Dự án: người có tích Xóa ở "Dự án, vị trí, hạng mục" của dự án đó (không riêng Quản trị), khi dự án chưa có PO, phiếu kho, phiếu bàn giao, thẻ tài sản, phiếu thu chi, tiến độ. Xóa kèm vị trí, hạng mục, kho dự án.
+  - PO: xóa được ở mọi trạng thái nếu chưa có phiếu kho nào gắn PO (kể cả phiếu Nháp); đã có thì Đóng PO. Dòng PO xóa theo.
+  - Mọi lần xóa ghi Nhật ký.
 - Vị trí nhiều cấp (tối đa 8 cấp): mã vị trí chỉ cần không trùng trong cùng vị trí cha; không tạo được vòng lặp cha – con. PO, phiếu, tiến độ luôn ghi vào một hạng mục; báo cáo cộng dồn lên các cấp trên. % tiến độ của một vị trí chỉ cộng hạng mục đơn vị m².
 - Không còn bước duyệt (từ v2.3): mọi phiếu (kể cả Trả kho tổng, Xuất hủy, phiếu chi vượt hạn mức, điều chuyển CCDC) ghi sổ ngay khi bấm Ghi sổ.
 - Tài sản & CCDC (từ v2.4):
@@ -77,7 +82,7 @@ Không còn vai trò theo chức vụ. Quản trị vào **Hệ thống → Ngư
 
 - **Dự án được làm việc**: người dùng chỉ thấy dữ liệu các dự án này.
 - **Quyền theo phân hệ**: Danh mục · Dự án, vị trí, hạng mục · PO · Phiếu kho · CCDC & Tài sản (gồm Sổ và Phiếu bàn giao) · Quỹ tiền mặt · Tiến độ · Báo cáo · Khóa sổ · Hệ thống.
-  - **Xem**: thấy trên menu, xem dữ liệu. **Sửa**: thêm, sửa, ghi sổ. **Xóa**: xóa phiếu (người lập luôn xóa được phiếu Nháp của mình).
+  - **Xem**: thấy trên menu, xem dữ liệu. **Sửa**: thêm, sửa, ghi sổ. **Xóa**: xóa phiếu (người lập luôn xóa được phiếu Nháp của mình); ở Danh mục và Dự án, vị trí, hạng mục là xóa mục chưa phát sinh (từ v2.5; khi chạy migration 014, ai đang có Sửa được tự tích thêm Xóa).
   - Không có quyền Duyệt: **Sửa** gồm cả ghi sổ, bỏ ghi sổ, hủy phiếu (của mình và của người khác) và cập nhật giá trị còn lại CCDC.
   - Tiến độ: Xóa = sửa / xóa lần cập nhật đã nhập.
 - Tích Sửa / Xóa tự tích Xem; bỏ Xem thì bỏ hết quyền của phân hệ đó.
@@ -153,3 +158,4 @@ Bản v2.0–v2.2 có lịch sử git riêng (trước khi đưa code lên GitHu
 | v2.2 | 07/12/2026 | Bỏ "Bản đồ tiến độ" và "Thiết lập bản vẽ"; thẻ "% thi công" ở Tổng quan mở báo cáo Tiến độ thi công (migration 008 xóa bảng bản vẽ) |
 | v2.3 | 13/12/2026 | Logo Thiên Sơn Stone Group, tên app "Quản lý Dự án", số phiên bản ở góc menu (lấy từ `web/package.json`); phím tắt F1–F10, Enter chuyển ô; nút Ghi sổ / Nháp ở form phiếu kho; PO không bắt buộc (nhóm "Ngoài PO"), cho phép tồn âm có cảnh báo, xóa được phiếu kho đã ghi sổ, tháng khóa sổ không xóa được phiếu (migration 009); phân quyền dạng tích thay vai trò, bỏ bước duyệt (migration 010, 012); đánh số phiếu kho theo tháng `12.26-NK-001`, cấp số khi ghi sổ, đánh lại số (migration 011); phím tắt cả ở CCDC, Quỹ, Dự án – vị trí |
 | v2.4 | 14/12/2026 | Menu **Tài sản & CCDC** gồm Sổ tài sản & CCDC + Phiếu bàn giao TS, CCDC; danh mục đổi tên **Danh mục vật tư** (bỏ tab CCDC, Tài sản); thẻ tạo trực tiếp ở Sổ, đủ thông tin theo kế toán, giá trị còn lại tự tính theo thời gian phân bổ; phiếu bàn giao bắt buộc người nhận + ngày giờ, giao một phần lô CCDC; nhập thẻ từ Excel; thẻ CCDC / tài sản cũ và mã danh mục chưa có thẻ tự chuyển sang Sổ (migration 013) |
+| v2.5 | 14/12/2026 | Xóa, lọc đủ ở Cấp vật tư (PO), Danh mục vật tư, Dự án – vị trí – hạng mục, Danh mục khác: chưa phát sinh thì xóa (tích chọn + F8), đã phát sinh thì không; xóa dự án (người có tích Xóa); PO xóa được mọi trạng thái nếu chưa có phiếu kho; tích Xóa cho Danh mục và Dự án, vị trí, hạng mục; bỏ công tắc Đang dùng (trừ dự án); PO lọc theo số / căn cứ / khoảng ngày; Danh mục khác có ô tìm; F1 xem mã vật tư (migration 014) |

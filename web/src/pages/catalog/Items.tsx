@@ -1,25 +1,25 @@
 import { useMemo, useState } from 'react'
-import { App as AntApp, Button, Input, Modal, Segmented, Select, Space, Switch, Tag } from 'antd'
+import { App as AntApp, Button, Input, Modal, Segmented, Select, Space, Tag } from 'antd'
 import { MergeCellsOutlined } from '@ant-design/icons'
 import { useApp, useLookups } from '../../context'
 import { ExcelButton, ItemModal, ItemSelect, PageHeader, Thumbs, DataTable } from '../../components'
-import { ImportButton } from '../../importui'
+import { ImportButton, useBulkDelete } from '../../importui'
 import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
 import { useImports } from '../../imports'
 import { ITEM_CATS } from '../../lib/constants'
 import { fmtDate } from '../../lib/format'
-import { rpc, sb, q } from '../../lib/supabase'
+import { rpc } from '../../lib/supabase'
 
 export default function Items() {
   const { items, unitName, userName, reload } = useLookups()
   const { perm, isAdmin, session } = useApp()
-  const { message } = AntApp.useApp()
   const kind = 'VT'   // v2.4: danh mục chỉ còn vật tư; CCDC / tài sản quản lý ở Sổ tài sản & CCDC
   const [cat, setCat] = useState<string>()
   const [active, setActive] = useState('1')
   const [text, setText] = useState('')
   const imp = useImports()
   const [edit, setEdit] = useState<any>(null)
+  const [view, setView] = useState<any>(null)
   const [merge, setMerge] = useState(false)
   const [selected, setSelected] = useState<any>(null)
   const [showFilter, setShowFilter] = useState(false)
@@ -28,12 +28,16 @@ export default function Items() {
     && (active === 'all' || String(+i.active) === active)
     && (!text || `${i.code} ${i.name}`.toLowerCase().includes(text.toLowerCase()))), [items, kind, cat, active, text])
 
-  const toggle = async (r: any) => {
-    try { await q(sb.from('items').update({ active: !r.active }).eq('id', r.id)); await reload() } catch (e: any) { message.error(e.message) }
-  }
   const canEdit = (r: any) => perm('catalog', 'edit') || r.created_by === session?.user.id
+  const canDel = (r: any) => perm('catalog', 'delete') || r.created_by === session?.user.id
   const canAdd = perm('catalog', 'edit')
-  useRowKeys(rows, selected?.id, { select: setSelected, open: (r) => canEdit(r) && setEdit(r) })
+  // v2.5: xóa mã chưa phát sinh (PO, phiếu, thẻ tài sản). Đã phát sinh → DB chặn, báo lỗi. Không còn công tắc Đang dùng.
+  const bulk = useBulkDelete('items', rows, () => { setSelected(null); reload() }, {
+    statuses: canDel, everyone: perm('catalog', 'delete') || canAdd, noun: 'mã vật tư', name: (r) => `${r.code} – ${r.name}`,
+    note: 'Mã đã phát sinh ở PO, phiếu kho sẽ không xóa được.',
+  })
+  const openRow = (r: any) => (canEdit(r) ? setEdit(r) : setView(r))
+  useRowKeys(rows, selected?.id, { select: setSelected, open: openRow, toggle: bulk.toggle })
 
   const cols: any[] = [
     { title: 'Ảnh', dataIndex: 'images', width: 60, render: (v: string[]) => <Thumbs paths={v?.slice(0, 1)} /> },
@@ -44,38 +48,40 @@ export default function Items() {
     { title: 'Quy cách', dataIndex: 'spec' },
     { title: 'Người cập nhật', dataIndex: 'updated_by', sortValue: (r: any) => userName(r.updated_by), render: userName },
     { title: 'Ngày sửa', dataIndex: 'updated_at', render: fmtDate },
-    { title: 'Đang dùng', dataIndex: 'active', render: (v: boolean, r: any) => canEdit(r) ? <Switch size="small" checked={v} onChange={() => toggle(r)} /> : (v ? 'Có' : <Tag>Ngừng</Tag>) },
-    { title: '', render: (_: any, r: any) => canEdit(r) && <Button size="small" onClick={() => setEdit(r)}>Sửa</Button> },
+    { title: '', render: (_: any, r: any) => <Space size={4}>{!r.active && <Tag title="Mã đã gộp vào mã khác">Ngừng</Tag>}
+      {canEdit(r) ? <Button size="small" onClick={() => setEdit(r)}>Sửa</Button> : <Button size="small" onClick={() => setView(r)}>Xem</Button>}</Space> },
   ].filter(Boolean)
 
   return (
     <div className="panel">
-      <PageHeader title="Danh mục vật tư" sub="Mã đã dùng trên phiếu không xóa, chỉ chuyển sang Ngừng dùng. CCDC, tài sản quản lý ở Tài sản & CCDC → Sổ" extra={<>
+      <PageHeader title="Danh mục vật tư" sub="Mã chưa phát sinh ở PO, phiếu thì xóa được (F8); đã phát sinh thì không xóa. CCDC, tài sản quản lý ở Tài sản & CCDC → Sổ" extra={<>
         {canAdd && <ImportButton def={imp.items} />}
         {isAdmin && <Button icon={<MergeCellsOutlined />} onClick={() => setMerge(true)}>Gộp mã trùng</Button>}
         <ExcelButton name={`danh-muc-${kind}`} rows={rows} cols={[
           { title: 'Mã', key: 'code' }, { title: 'Tên', key: 'name' }, { title: 'ĐVT', value: (r) => unitName(r.unit_id) },
-          { title: 'Phân loại', value: (r) => ITEM_CATS[r.category] || '' }, { title: 'Quy cách', key: 'spec' }, { title: 'Đang dùng', value: (r) => (r.active ? 'Có' : 'Không') },
+          { title: 'Phân loại', value: (r) => ITEM_CATS[r.category] || '' }, { title: 'Quy cách', key: 'spec' },
         ]} />
       </>} />
       <HotkeyBar actions={[
-        { k: 'F1', run: selected && canEdit(selected) && (() => setEdit(selected)), hint: 'Xem mã đang chọn' },
+        { k: 'F1', run: selected && (() => setView(selected)), hint: 'Xem mã đang chọn' },
         { k: 'F2', run: selected && canEdit(selected) && (() => setEdit(selected)), hint: 'Sửa mã đang chọn (Quản trị hoặc người tạo)' },
         { k: 'F3', disabled: true, hint: 'Dùng trong hộp sửa (nút Lưu)' },
         { k: 'F4', run: canAdd && (() => setEdit({})), primary: true },
         { k: 'F5', run: () => setShowFilter((x) => !x) },
-        { k: 'F8', disabled: true, hint: 'Mã đã dùng trên phiếu không xóa được: tắt "Đang dùng"' },
+        { k: 'F8', run: (bulk.keys.length || (selected && canDel(selected))) && (() => bulk.ask(bulk.keys.length ? undefined : [selected])), danger: true,
+          label: bulk.keys.length ? `Xóa (${bulk.keys.length})` : undefined, hint: 'Xóa mã chưa phát sinh ở PO, phiếu (tích chọn nhiều mã rồi bấm F8)' },
       ]} />
       {showFilter ? <div className="filters">
         <Input.Search autoFocus placeholder="Tìm mã / tên" allowClear onChange={(e) => setText(e.target.value)} style={{ width: 220 }} />
         {kind === 'VT' && <Select allowClear placeholder="Phân loại" value={cat} onChange={setCat} style={{ width: 140 }} options={Object.entries(ITEM_CATS).map(([value, label]) => ({ value, label }))} />}
-        <Segmented value={active} onChange={(v) => setActive(v as string)} options={[{ value: '1', label: 'Đang dùng' }, { value: '0', label: 'Ngừng dùng' }, { value: 'all', label: 'Tất cả' }]} />
+        <Segmented value={active} onChange={(v) => setActive(v as string)} options={[{ value: '1', label: 'Đang dùng' }, { value: '0', label: 'Đã gộp mã' }, { value: 'all', label: 'Tất cả' }]} />
       </div> : <div style={{ marginBottom: 8, fontSize: 13, color: '#5b665e' }}>
-        {{ '1': 'Đang dùng', '0': 'Ngừng dùng', all: 'Tất cả' }[active]}{cat ? ' · ' + ITEM_CATS[cat] : ''}{text ? ` · tìm "${text}"` : ''} · bấm F5 để lọc
+        {{ '1': 'Đang dùng', '0': 'Đã gộp mã', all: 'Tất cả' }[active]}{cat ? ' · ' + ITEM_CATS[cat] : ''}{text ? ` · tìm "${text}"` : ''} · bấm F5 để lọc
       </div>}
-      <DataTable id="items-1" rowKey="id" size="small" dataSource={rows} columns={cols} pagination={{ pageSize: 50 }}
-        onRow={(r) => ({ onClick: () => setSelected(r), onDoubleClick: () => canEdit(r) && setEdit(r), style: { cursor: 'pointer', background: r.id === selected?.id ? ROW_SELECTED_BG : undefined } })} />
+      <DataTable id="items-1" rowKey="id" size="small" dataSource={rows} columns={cols} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
+        onRow={(r) => ({ onClick: () => setSelected(r), onDoubleClick: () => openRow(r), style: { cursor: 'pointer', background: r.id === selected?.id ? ROW_SELECTED_BG : undefined } })} />
       <RowKeyHint />
+      {view && <ItemModal record={view} readOnly onClose={() => setView(null)} />}
       {edit && <ItemModal record={edit.id ? edit : undefined} kinds={edit.id ? undefined : [kind]} onClose={() => setEdit(null)} />}
       {merge && <MergeModal onClose={() => setMerge(false)} kind={kind} />}
     </div>
