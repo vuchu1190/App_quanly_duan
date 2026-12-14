@@ -4,11 +4,11 @@ import { Alert, App as AntApp, AutoComplete, Button, Col, DatePicker, Form, Inpu
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useApp, useLookups } from '../../context'
-import { AuditFooter, ImageField, ItemSelect, PageHeader, StatusTag, VoucherActions } from '../../components'
+import { AuditFooter, ImageField, ItemSelect, PageHeader, StatusTag, VoucherActions, useMonthLocked } from '../../components'
 import { ASSET_STATUS, ASSET_TYPES } from '../../lib/constants'
 import { fmtMoney, fmtQty, numFormatter, numParser, toISO } from '../../lib/format'
 import { rpc, sb, q } from '../../lib/supabase'
-import { VoucherFormKeys, enterToNext, focusLastRow } from '../../hotkeys'
+import { VoucherFormKeys, enterToNext, focusLastRow, useEditMode } from '../../hotkeys'
 import { useBulkDelete } from '../../importui'
 
 let tmp = 0
@@ -31,6 +31,8 @@ export default function AssetVoucherForm() {
   const [lines, setLines] = useState<any[]>([blank(type === 'NHAN')])
   const [assets, setAssets] = useState<any[]>([])
   const t = ASSET_TYPES[type]
+  const [busy, setBusy] = useState(false)
+  const em = useEditMode({ isNew, onExit: () => nav('/assets/vouchers') })
 
   const load = async () => {
     if (!projectId) return
@@ -50,47 +52,46 @@ export default function AssetVoucherForm() {
   }
   useEffect(() => { load().catch((e) => message.error(e.message)) }, [id, projectId])
 
-  const editable = (isNew || v?.status === 'draft') && perm('asset', 'edit')
+  const canEditPerm = perm('asset', 'edit')
+  const locked = useMonthLocked(projectId, v?.date)
+  // v2.6: phiếu Nháp và Đã ghi sổ đều sửa được bằng F2 (phiếu Đã hủy thì không)
+  const canEdit = !!v && v.status !== 'cancelled' && canEditPerm && !locked
+  const editHint = !canEditPerm ? 'Cần quyền Sửa ở CCDC & Tài sản' : v?.status === 'cancelled' ? 'Phiếu đã hủy không sửa được' : locked ? 'Tháng của phiếu đã khóa sổ' : ''
+  const editable = em.editing && canEditPerm
+  const startEdit = () => { setPostMode(v?.status === 'posted'); em.startEdit() }
   const dis = !editable
-  const setLine = (key: string, patch: any) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
+  const setLine = (key: string, patch: any) => { em.setDirty(); setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l))) }
   const cardOptions = (cur?: string) => assets.filter((a) => a.id === cur || (type === 'NHAN'
     ? a.status === 'TREN_DUONG' && a.transit_to_project_id === projectId
     : a.project_id === projectId && a.status !== 'TREN_DUONG' && VALID[type]?.includes(a.status) && (type !== 'GIAO' || Number(a.qty) > 0)))
     .map((a) => ({ value: a.id, label: `${a.code} – ${a.name ?? ''} · ${fmtQty(a.qty)} ${unitName(a.unit_id)} (${ASSET_STATUS[a.status]?.text ?? a.status}${a.holder ? ', ' + a.holder : ''})` }))
   const cardOf = (cid?: string) => assets.find((a) => a.id === cid)
 
-  const save = async () => {
-    const h = await form.validateFields()
+  // v2.6: lưu + ghi sổ / để Nháp trong một lần (voucher_save). Phiếu đã ghi sổ: DB tự bỏ ghi (gộp thẻ con) → lưu → ghi lại; lỗi thì giữ nguyên.
+  const onSave = async () => {
+    let h: any
+    try { h = await form.validateFields() } catch { return }
     const valid = lines.filter((l) => l.asset_id || l.new_item_id)
     const giao = type === 'GIAO'
     const header = { ...h, date: giao ? toISO(h.handed_at) : toISO(h.date), handed_at: giao && h.handed_at ? dayjs(h.handed_at).toISOString() : v?.handed_at ?? null, type, project_id: projectId, to_project_id: h.to_project_id === 'central' ? null : h.to_project_id ?? null }
-    let vid = v?.id
-    if (isNew) vid = (await q(sb.from('asset_vouchers').insert(header).select().single())).id
-    else await q(sb.from('asset_vouchers').update(header).eq('id', vid))
-    await q(sb.from('asset_voucher_lines').delete().eq('voucher_id', vid))
-    if (valid.length) await q(sb.from('asset_voucher_lines').insert(valid.map((l, i) => l.mode === 'new'
-      ? { voucher_id: vid, sort: i, new_item_id: l.new_item_id, new_code: l.new_code || null, new_serial: l.new_serial || null, new_qty: l.new_qty || 1, new_value: l.new_value || 0, note: l.note || null }
-      : { voucher_id: vid, sort: i, asset_id: l.asset_id, condition: l.condition || null, note: l.note || null,
-          // Bàn giao một phần lô CCDC: ghi SL giao; giao cả thẻ thì để trống
-          qty: type === 'GIAO' && l.qty && l.qty < Number(cardOf(l.asset_id)?.qty) ? l.qty : null })))
-    return vid
-  }
-  const onSave = async () => {
-    try { const vid = await save(); message.success('Đã lưu nháp'); if (isNew) nav('/assets/vouchers/' + vid, { replace: true }); else await load() }
-    catch (e: any) { if (!e?.errorFields) message.error(e.message) }
-  }
-  const saveAndSubmit = async () => {
-    let vid: string
-    try { vid = await save() } catch (e: any) { if (!e?.errorFields) message.error(e.message); return }
-    try { const r = await rpc('asset_action', { p_id: vid, p_action: 'submit', p_reason: null }); message.success(r === 'pending' ? 'Đã gửi Chỉ huy trưởng duyệt' : 'Đã ghi sổ') }
-    catch (e: any) { message.error(e.message + ' (phiếu đã lưu nháp)') }
-    nav('/assets/vouchers/' + vid, { replace: true })
+    const rows = valid.map((l, i) => l.mode === 'new'
+      ? { sort: i, new_item_id: l.new_item_id, new_code: l.new_code || null, new_serial: l.new_serial || null, new_qty: l.new_qty || 1, new_value: l.new_value || 0, note: l.note || null }
+      : { sort: i, asset_id: l.asset_id, condition: l.condition || null, note: l.note || null,
+          // Bàn giao một phần lô CCDC: ghi SL giao (DB tách thẻ khi SL giao < SL thẻ); giao cả thẻ thì để trống
+          qty: type === 'GIAO' ? l.qty ?? null : null })
+    setBusy(true)
+    try {
+      const r = await rpc('voucher_save', { p_kind: 'asset', p_id: v?.id ?? null, p_header: header, p_lines: rows, p_post: postMode })
+      message.success(r.status === 'posted' ? 'Đã ghi sổ' : 'Đã lưu nháp')
+      if (isNew) nav('/assets/vouchers/' + r.id, { replace: true })
+      else { em.stopEdit(); await load() }
+    } catch (e: any) { message.error(e.message) } finally { setBusy(false) }
   }
   const posted = v?.status === 'posted'
   const delOne = useBulkDelete('asset_vouchers', v ? [v] : [], () => nav('/assets/vouchers'), { everyone: true })
   const canDelete = !!v?.id && (v.status === 'draft' ? (v.created_by === session?.user.id || perm('asset', 'delete')) : v.status === 'cancelled' && isAdmin)
   const createNext = () => nav(`/assets/vouchers/new?type=${type}&st=${(v ? v.status === 'draft' : !postMode) ? 'draft' : 'post'}`)
-  const addLine = () => setLines((ls) => [...ls, blank(type === 'NHAN')])
+  const addLine = () => { em.setDirty(); setLines((ls) => [...ls, blank(type === 'NHAN')]) }
 
   const cols: any[] = [
     { title: '#', width: 40, render: (_: any, __: any, i: number) => i + 1 },
@@ -112,7 +113,7 @@ export default function AssetVoucherForm() {
     type === 'HONG_MAT' && { title: 'Hỏng / mất *', render: (_: any, l: any) => <Select value={l.condition} disabled={dis} style={{ width: 110 }} onChange={(c) => setLine(l.key, { condition: c })} options={[{ value: 'HONG', label: 'Hỏng' }, { value: 'MAT', label: 'Mất' }]} /> },
     type !== 'NHAN' && type !== 'GIAO' && { title: 'Nguyên giá', align: 'right', render: (_: any, l: any) => fmtMoney(cardOf(l.asset_id)?.original_value) },
     { title: 'Ghi chú', render: (_: any, l: any) => <Input value={l.note} disabled={dis} onChange={(e) => setLine(l.key, { note: e.target.value })} style={{ minWidth: 120 }} /> },
-    { title: '', render: (_: any, l: any) => !dis && <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} /> },
+    { title: '', render: (_: any, l: any) => !dis && <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => { em.setDirty(); setLines((ls) => ls.filter((x) => x.key !== l.key)) }} /> },
   ].filter(Boolean)
 
   if (!t) return <Alert type="error" message="Loại phiếu không hợp lệ" />
@@ -120,15 +121,14 @@ export default function AssetVoucherForm() {
     <div className="panel">
       <PageHeader title={type === 'GIAO' ? (v?.no ? `Phiếu bàn giao ${v.no}` : 'Phiếu bàn giao tài sản, CCDC mới') : v?.no ? `${t.label} ${v.no}` : `Phiếu ${t.label.toLowerCase()} mới`} sub={t.approval ? 'Cần Chỉ huy trưởng duyệt' : undefined} extra={<>
         {v && <StatusTag status={v.status} />}
-        {v && <VoucherActions rpcName="asset_action" record={v} module="asset" needsApproval={t.approval} onSave={editable ? save : undefined} onDone={load} />}
+        {v && <VoucherActions rpcName="asset_action" record={v} module="asset" editing={em.editing} onDone={load} />}
       </>} />
-      <VoucherFormKeys editable={editable} postMode={postMode} setPostMode={setPostMode} postLabel={t.approval ? 'Ghi sổ (gửi duyệt)' : 'Ghi sổ'}
-        onPost={saveAndSubmit} onDraft={onSave} onNew={perm('asset', 'edit') && createNext}
+      <VoucherFormKeys editing={editable} canEdit={canEdit} editHint={editHint} onEdit={startEdit} postMode={postMode} setPostMode={setPostMode}
+        onSave={onSave} busy={busy} onNew={canEditPerm && createNext}
         onDelete={canDelete && (() => delOne.ask([v]))} deleteHint={canDelete ? 'Xóa phiếu này' : 'Chỉ xóa được phiếu Nháp (người lập hoặc có quyền Xóa)'} />
-      {v?.reject_reason && v.status === 'draft' && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`Bị trả lại: ${v.reject_reason}`} />}
       {type === 'DIEU_CHUYEN' && <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Chuyển sang dự án khác: thẻ ở trạng thái Trên đường cho đến khi dự án nhận lập phiếu Nhận về." />}
       <div className="voucher-form" onKeyDownCapture={enterToNext((box) => { if (!dis) { addLine(); focusLastRow(box) } })}>
-      <Form form={form} layout="vertical" disabled={dis}>
+      <Form form={form} layout="vertical" disabled={dis} onValuesChange={em.setDirty}>
         <Row gutter={12}>
           {type !== 'GIAO' && <Col xs={12} md={4}><Form.Item name="date" label="Ngày" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>}
           {type === 'NHAN' && <Col xs={12} md={6}><Form.Item name="source" label="Nơi đến từ"><AutoComplete options={['Tổng kho', 'Dự án khác', 'Mua mới'].map((value) => ({ value }))} /></Form.Item></Col>}

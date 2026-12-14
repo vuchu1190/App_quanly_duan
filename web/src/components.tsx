@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { App as AntApp, Button, Divider, Form, Image, Input, Modal, Select, Space, Table, Tag, Tooltip, TreeSelect, Typography, Upload } from 'antd'
+import { App as AntApp, Button, Divider, Form, Image, Input, Modal, Select, Space, Table, Tag, TreeSelect, Typography, Upload } from 'antd'
 import type { TableColumnType, TableProps } from 'antd'
 import { PlusOutlined, FileExcelOutlined, PrinterOutlined, UploadOutlined } from '@ant-design/icons'
 import { useApp, useLookups } from './context'
@@ -12,6 +12,7 @@ import type { XCol } from './lib/excel'
 import { signedUrls, uploadFile } from './lib/files'
 import { norm } from './lib/importer'
 import { cmp, levelName } from './lib/tree'
+import { useConfirmLeave } from './hotkeys'
 
 export function StatusTag({ status, map = STATUS }: { status: string; map?: Record<string, { text: string; color: string }> }) {
   const s = map[status] || { text: status, color: 'default' }
@@ -66,36 +67,66 @@ export function ItemSelect({ value, onChange, kinds = ['VT'], disabled, style, o
 }
 
 // Form vật tư / CCDC / tài sản (popup tạo nhanh dùng chung)
-export function ItemModal({ record, kinds, onClose, quick, readOnly }: { record?: any; kinds?: string[]; onClose: (saved?: any) => void; quick?: boolean; readOnly?: boolean }) {
+export function ItemModal({ record, kinds, onClose, quick, readOnly, canEdit }: { record?: any; kinds?: string[]; onClose: (saved?: any) => void; quick?: boolean; readOnly?: boolean; canEdit?: boolean }) {
   const { units, items, reload } = useLookups()
   const { message } = AntApp.useApp()
   const [form] = Form.useForm()
   const [saving, setSaving] = useState(false)
+  // v2.6: Xem → F2 Sửa → F3 Ghi rồi về Xem; Esc đóng (đang sửa có thay đổi thì hỏi)
+  const [rec, setRec] = useState<any>(record)
+  const [editing, setEditing] = useState(!readOnly)
+  const [dirty, setDirty] = useState(false)
+  const leave = useConfirmLeave()
   const kind = Form.useWatch('kind', form)
   const name = Form.useWatch('name', form) || ''
   const similar = useMemo(() => {
     const words = name.toLowerCase().split(/\s+/).filter((w: string) => w.length > 1)
     if (!words.length) return []
-    return items.filter((i) => i.id !== record?.id && words.every((w: string) => i.name.toLowerCase().includes(w))).slice(0, 5)
-  }, [name, items, record])
+    return items.filter((i) => i.id !== rec?.id && words.every((w: string) => i.name.toLowerCase().includes(w))).slice(0, 5)
+  }, [name, items, rec])
   const save = async () => {
-    const v = await form.validateFields()
+    let v: any
+    try { v = await form.validateFields() } catch { return }
     if (v.kind !== 'VT') v.category = null
     setSaving(true)
     try {
-      const saved = record?.id
-        ? await q(sb.from('items').update(v).eq('id', record.id).select().single())
+      const saved = rec?.id
+        ? await q(sb.from('items').update(v).eq('id', rec.id).select().single())
         : await q(sb.from('items').insert(v).select().single())
-      await reload(); message.success('Đã lưu'); onClose(saved)
+      await reload(); message.success('Đã ghi')
+      if (quick) onClose(saved)
+      else { setRec(saved); form.setFieldsValue(saved); setEditing(false); setDirty(false) }
     } catch (e: any) { message.error(e.message) } finally { setSaving(false) }
   }
+  const close = () => editing ? leave(dirty, () => onClose()) : onClose()
+  const edit = () => { if (canEdit !== false) { setEditing(true); setDirty(false) } }
+  // Phím trong hộp: F2 sửa · F3 ghi · Esc đóng (hộp xác nhận đang mở thì để hộp đó xử lý)
+  const keys = useRef({ save, close, edit, editing })
+  useEffect(() => { keys.current = { save, close, edit, editing } })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('.ant-modal-confirm')) return
+      const k = keys.current
+      if (e.key === 'Escape') {
+        if ((e.target as HTMLElement)?.getAttribute?.('aria-expanded') === 'true') return
+        e.preventDefault(); e.stopPropagation(); k.close()
+      } else if (e.key === 'F2') { e.preventDefault(); e.stopPropagation(); if (!k.editing) k.edit() }
+      else if (e.key === 'F3') { e.preventDefault(); e.stopPropagation(); if (k.editing) k.save() }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
   const m2 = units.find((u) => u.code === 'm2')?.id
   return (
-    <Modal open title={readOnly ? 'Xem danh mục' : record?.id ? 'Sửa danh mục' : quick ? 'Thêm nhanh' : 'Thêm danh mục'} onOk={save} confirmLoading={saving} onCancel={() => onClose()} okText="Lưu" cancelText={readOnly ? 'Đóng' : 'Hủy'}
-      okButtonProps={{ style: readOnly ? { display: 'none' } : undefined }} destroyOnHidden>
-      <Form form={form} layout="vertical" disabled={readOnly} initialValues={record || { kind: kinds?.[0] || 'VT', unit_id: m2, category: 'CHINH', images: [] }}>
+    <Modal open keyboard={false} maskClosable={false} title={!editing ? 'Xem danh mục' : rec?.id ? 'Sửa danh mục' : quick ? 'Thêm nhanh' : 'Thêm danh mục'} onCancel={close} destroyOnHidden
+      footer={<Space>
+        <span style={{ fontSize: 12, color: '#5b665e' }}><span className="kbd">Esc</span> đóng</span>
+        {!editing && canEdit !== false && rec?.id && <Button onClick={edit}>Sửa <span className="kbd">F2</span></Button>}
+        {editing && <Button type="primary" loading={saving} onClick={save}>Ghi <span className="kbd">F3</span></Button>}
+      </Space>}>
+      <Form form={form} layout="vertical" disabled={!editing} onValuesChange={() => setDirty(true)} initialValues={rec || { kind: kinds?.[0] || 'VT', unit_id: m2, category: 'CHINH', images: [] }}>
         <Form.Item name="kind" label="Loại" rules={[{ required: true }]}>
-          <Select disabled={!!record?.id || (kinds && kinds.length === 1)} options={Object.entries(ITEM_KINDS).filter(([k]) => !kinds || kinds.includes(k)).map(([value, label]) => ({ value, label }))} />
+          <Select disabled={!!rec?.id || (kinds && kinds.length === 1)} options={Object.entries(ITEM_KINDS).filter(([k]) => !kinds || kinds.includes(k)).map(([value, label]) => ({ value, label }))} />
         </Form.Item>
         <Form.Item name="code" label="Mã" rules={[{ required: true, message: 'Nhập mã' }]} extra="Ví dụ DA-GRA-20 cho đá granite dày 20 mm"><Input /></Form.Item>
         <Form.Item name="name" label="Tên" rules={[{ required: true, message: 'Nhập tên' }]}
@@ -112,7 +143,7 @@ export function ItemModal({ record, kinds, onClose, quick, readOnly }: { record?
         <Form.Item name="images" label="Hình ảnh (tối đa 5, ảnh đầu là ảnh đại diện)"><ImageField folder="catalog" max={5} /></Form.Item>
         {!quick && <Form.Item name="note" label="Ghi chú"><Input.TextArea rows={2} /></Form.Item>}
       </Form>
-      {record?.id && <AuditFooter r={record} />}
+      {rec?.id && <AuditFooter r={rec} />}
     </Modal>
   )
 }
@@ -175,62 +206,39 @@ export function AuditFooter({ r }: { r: any }) {
 }
 
 // ---------- Nút thao tác theo trạng thái phiếu (dùng chung kho / CCDC / quỹ) ----------
-export function VoucherActions({ rpcName, record, module, needsApproval, onDone, onSave, printUrl, dirty }: {
-  rpcName: 'stock_action' | 'asset_action' | 'cash_action'; record: any; module: 'stock' | 'asset' | 'cash' | '__admin'; needsApproval: boolean
-  onDone: () => void; onSave?: () => Promise<any>; printUrl?: string; dirty?: boolean
+export function VoucherActions({ rpcName, record, module, onDone, printUrl, editing }: {
+  rpcName: 'stock_action' | 'asset_action' | 'cash_action'; record: any; module: 'stock' | 'asset' | 'cash' | '__admin'
+  onDone: () => void; printUrl?: string; editing?: boolean
 }) {
-  const { perm, session, isAdmin } = useApp()
-  const { message, modal } = AntApp.useApp()
+  // v2.6: bỏ nút Bỏ ghi sổ / Hủy phiếu – sửa phiếu đã ghi sổ bằng F2, đưa về Nháp bằng nút chọn Nháp rồi F3.
+  const { perm, isAdmin } = useApp()
+  const { message } = AntApp.useApp()
   const [busy, setBusy] = useState(false)
-  const uid = session?.user.id
   const st = record?.status || 'draft'
-  const mine = record?.created_by === uid
-  const within24h = record?.posted_at && Date.now() - new Date(record.posted_at).getTime() < 24 * 3600 * 1000
-  // Quyền theo dấu tích của phân hệ; '__admin' (tồn đầu kỳ) = chỉ Quản trị
   const maker = module === '__admin' ? isAdmin : perm(module, 'edit')
-  const approver = maker          // v2.3 bỏ bước Duyệt: người có quyền Sửa bỏ ghi sổ / hủy được
-  const canUnpost = approver || (mine && within24h && maker)
-
-  const run = async (action: string, reason?: string) => {
+  const post = async () => {
     setBusy(true)
-    try {
-      if (action === 'submit' && onSave) await onSave()
-      const res = await rpc(rpcName, { p_id: record.id, p_action: action, p_reason: reason ?? null })
-      message.success({ posted: 'Đã ghi sổ', pending: 'Đã gửi Chỉ huy trưởng duyệt', draft: 'Phiếu đã về Nháp', cancelled: 'Đã hủy phiếu' }[res as string] || 'Xong')
-      onDone()
-    } catch (e: any) { message.error(e.message) } finally { setBusy(false) }
+    try { await rpc(rpcName, { p_id: record.id, p_action: 'submit', p_reason: null }); message.success('Đã ghi sổ'); onDone() }
+    catch (e: any) { message.error(e.message) } finally { setBusy(false) }
   }
-  const askReason = (action: string, title: string) => {
-    let reason = ''
-    modal.confirm({
-      title, content: <Input.TextArea rows={3} placeholder="Lý do" onChange={(e) => { reason = e.target.value }} />,
-      okText: 'Đồng ý', cancelText: 'Thôi', onOk: () => run(action, reason),
-    })
-  }
-  const confirm = (action: string, title: string) => modal.confirm({ title, okText: 'Đồng ý', cancelText: 'Thôi', onOk: () => run(action) })
-
   if (!record?.id) return null
   return (
     <Space wrap>
-      {st === 'draft' && maker && (
-        <Button type="primary" loading={busy} onClick={() => run('submit')}>{needsApproval ? 'Gửi duyệt' : 'Ghi sổ'}{dirty ? ' (lưu trước)' : ''}</Button>
-      )}
-      {st === 'pending' && mine && <Button loading={busy} onClick={() => run('withdraw')}>Rút lại</Button>}
-      {st === 'pending' && approver && <>
-        <Button type="primary" loading={busy} onClick={() => confirm('approve', 'Duyệt và ghi sổ phiếu này?')}>Duyệt</Button>
-        <Button danger loading={busy} onClick={() => askReason('reject', 'Trả lại phiếu cho người lập')}>Trả lại</Button>
-      </>}
-      {st === 'posted' && (
-        <Tooltip title={canUnpost ? '' : 'Cần quyền Sửa ở phân hệ này'}>
-          <Button disabled={!canUnpost} loading={busy} onClick={() => confirm('unpost', 'Bỏ ghi sổ để sửa? Tồn kho / tồn quỹ sẽ được tính lại.')}>Bỏ ghi sổ</Button>
-        </Tooltip>
-      )}
-      {(st === 'posted' ? canUnpost : st !== 'cancelled' && (mine || approver)) && st !== 'draft' && (
-        <Button danger loading={busy} onClick={() => askReason('cancel', 'Hủy phiếu (giữ số phiếu, không xóa)')}>Hủy phiếu</Button>
-      )}
-      {printUrl && st !== 'cancelled' && <Button icon={<PrinterOutlined />} onClick={() => window.open(printUrl, '_blank')}>In</Button>}
+      {st === 'draft' && maker && !editing && <Button type="primary" loading={busy} onClick={post}>Ghi sổ</Button>}
+      {printUrl && st !== 'cancelled' && !editing && <Button icon={<PrinterOutlined />} onClick={() => window.open(printUrl, '_blank')}>In</Button>}
     </Space>
   )
+}
+
+/** Tháng của ngày d đã khóa sổ ở dự án chưa (để làm mờ F2 và ghi lý do) */
+export function useMonthLocked(projectId: string | null | undefined, d: string | null | undefined) {
+  const [locked, setLocked] = useState(false)
+  useEffect(() => {
+    if (!projectId || !d) { setLocked(false); return }
+    q(sb.from('period_locks').select('locked').eq('project_id', projectId).eq('month', d.slice(0, 7) + '-01').maybeSingle())
+      .then((r: any) => setLocked(!!r?.locked)).catch(() => setLocked(false))
+  }, [projectId, d])
+  return locked
 }
 
 // ---------- Vị trí nhiều cấp, hạng mục ----------

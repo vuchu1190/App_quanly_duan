@@ -9,7 +9,7 @@ import { PO_STATUS, PO_TYPES } from '../../lib/constants'
 import { fmtPct, fmtQty, toISO } from '../../lib/format'
 import { rpc, sb, q } from '../../lib/supabase'
 import { pct, poDeleteOptions } from './PoList'
-import { HotkeyBar, enterToNext, focusField, focusLastRow } from '../../hotkeys'
+import { EscHint, HotkeyBar, enterToNext, focusLastRow, useEditMode } from '../../hotkeys'
 import { useBulkDelete } from '../../importui'
 
 let tmp = 0
@@ -40,8 +40,11 @@ export default function PoForm() {
   }
   useEffect(() => { load().catch((e) => message.error(e.message)) }, [id, warehouses.length])
 
-  const editable = perm('po', 'edit') && po?.status !== 'closed'
-  const setLine = (key: string, patch: any) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
+  // v2.6: Xem → F2 Sửa → F3 Ghi rồi về Xem; Esc về danh sách PO (đang sửa có thay đổi thì hỏi)
+  const em = useEditMode({ isNew, onExit: () => nav('/po') })
+  const canEditPerm = perm('po', 'edit') && po?.status !== 'closed'
+  const editable = em.editing && (canEditPerm || isNew)
+  const setLine = (key: string, patch: any) => { em.setDirty(); setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l))) }
 
   const save = async () => {
     const h = await form.validateFields()
@@ -63,7 +66,7 @@ export default function PoForm() {
   }
   const onSave = async () => {
     setBusy(true)
-    try { const pid = await save(); message.success('Đã lưu'); if (isNew) nav('/po/' + pid, { replace: true }); else await load() }
+    try { const pid = await save(); message.success('Đã ghi'); if (isNew) nav('/po/' + pid, { replace: true }); else { em.stopEdit(); await load() } }
     catch (e: any) { if (e?.errorFields) return; message.error(e.message) } finally { setBusy(false) }
   }
   const action = async (a: string, label: string) => {
@@ -74,8 +77,8 @@ export default function PoForm() {
   }
 
   const totalQty = lines.reduce((s, l) => s + (Number(l.qty) || 0), 0)
-  const canEdit = editable || isNew
-  const addLine = () => setLines((ls) => [...ls, newLine(ls[ls.length - 1])])
+  const canEdit = editable
+  const addLine = () => { em.setDirty(); setLines((ls) => [...ls, newLine(ls[ls.length - 1])]) }
   // F8 (v2.5): xóa PO chưa có phiếu kho, mọi trạng thái (DB kiểm)
   const rec = Object.values(prog).reduce((s: number, x: any) => s + Number(x?.received || 0), 0)
   const delOne = useBulkDelete('pos', po ? [{ ...po, rec }] : [], () => nav('/po'), poDeleteOptions(true))
@@ -90,49 +93,49 @@ export default function PoForm() {
         {po && <Button icon={<PrinterOutlined />} onClick={() => window.open('/print/po/' + po.id, '_blank')}>In</Button>}
       </>} />
       <HotkeyBar actions={[
-        { k: 'F1', disabled: true, hint: 'Đang xem PO này' },
-        { k: 'F2', run: canEdit && (() => { const f = document.querySelector<HTMLInputElement>('.voucher-form input:not([disabled])'); if (f) focusField(f) }), hint: 'Đưa con trỏ vào ô đầu tiên' },
-        { k: 'F3', run: canEdit && onSave, primary: true, loading: busy, label: 'Lưu' },
-        { k: 'F4', run: perm('po', 'edit') && (() => nav('/po/new')) },
+        { k: 'F1', disabled: true, hint: em.editing ? 'Đang sửa' : 'Đang xem PO này' },
+        { k: 'F2', run: !em.editing && canEditPerm && em.startEdit, hint: canEditPerm ? 'Sửa PO này' : po?.status === 'closed' ? 'PO đã đóng: bấm Mở lại trước' : 'Cần quyền Sửa ở PO' },
+        { k: 'F3', run: editable && onSave, primary: em.editing, loading: busy, label: 'Ghi', hint: 'Ghi PO rồi về chế độ Xem' },
+        { k: 'F4', run: !em.editing && perm('po', 'edit') && (() => nav('/po/new')) },
         { k: 'F5', disabled: true, hint: 'Dùng ở danh sách PO' },
-        { k: 'F8', run: po && !rec && perm('po', 'delete') && (() => delOne.ask([{ ...po, rec }])), danger: true, hint: 'Xóa PO chưa có phiếu kho. Đã có phiếu nhập thì Đóng PO' },
-      ]} />
+        { k: 'F8', run: !em.editing && po && !rec && perm('po', 'delete') && (() => delOne.ask([{ ...po, rec }])), danger: true, hint: 'Xóa PO chưa có phiếu kho. Đã có phiếu nhập thì Đóng PO' },
+      ]} extra={<EscHint editing={em.editing} />} />
       {po && po.status !== 'draft' && po.status !== 'closed' && <Alert style={{ marginBottom: 12 }} type="info" showIcon message="PO đã gửi: được tăng / giảm khối lượng và thêm dòng; không xóa được dòng đã có phiếu nhập. Phát sinh lớn nên lập PO loại Phát sinh." />}
       <div className="voucher-form" onKeyDownCapture={enterToNext((box) => { if (canEdit) { addLine(); focusLastRow(box) } })}>
-      <Form form={form} layout="vertical" disabled={!editable && !isNew}>
+      <Form form={form} layout="vertical" disabled={!editable} onValuesChange={em.setDirty}>
         <Row gutter={12}>
           <Col xs={12} md={4}><Form.Item name="date" label="Ngày PO" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>
           <Col xs={12} md={4}><Form.Item name="po_type" label="Loại PO" rules={[{ required: true }]}><Select options={Object.entries(PO_TYPES).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
           <Col xs={24} md={6}><Form.Item name="source_wh_id" label="Kho cấp" rules={[{ required: true }]}><Select options={warehouses.filter((w) => w.kind === 'central').map((w) => ({ value: w.id, label: w.name }))} /></Form.Item></Col>
           <Col xs={24} md={10}><Form.Item name="basis" label="Căn cứ" rules={[{ required: true, message: 'Ví dụ: Bóc KL bản vẽ sảnh tầng 1 rev 02' }]}><Input placeholder="Bóc KL bản vẽ ... rev ..." /></Form.Item></Col>
           <Col xs={24} md={14}><Form.Item name="note" label="Ghi chú"><Input /></Form.Item></Col>
-          <Col xs={24} md={10}><Form.Item name="attachments" label="File bóc khối lượng (Excel / PDF)"><ImageField folder={projectId!} max={5} disabled={!editable && !isNew} /></Form.Item></Col>
+          <Col xs={24} md={10}><Form.Item name="attachments" label="File bóc khối lượng (Excel / PDF)"><ImageField folder={projectId!} max={5} disabled={!editable} /></Form.Item></Col>
         </Row>
       </Form>
       <Space style={{ marginBottom: 8 }}>
         <Typography.Text strong>Dòng PO</Typography.Text>
         {canEdit && <Button size="small" icon={<PlusOutlined />} onClick={addLine}>Thêm dòng</Button>}
-        {(editable || isNew) && <Button size="small" icon={<PlusOutlined />} onClick={() => setBulk(true)}>Thêm hàng loạt theo hạng mục</Button>}
-        {(editable || isNew) && <Button size="small" onClick={() => setPaste(true)}>Dán từ Excel</Button>}
+        {editable && <Button size="small" icon={<PlusOutlined />} onClick={() => setBulk(true)}>Thêm hàng loạt theo hạng mục</Button>}
+        {editable && <Button size="small" onClick={() => setPaste(true)}>Dán từ Excel</Button>}
       </Space>
       <Table className="lines-table" rowKey="key" size="small" dataSource={lines} pagination={false} scroll={{ x: true }}
         summary={() => <Table.Summary.Row><Table.Summary.Cell index={0} colSpan={3}>Tổng</Table.Summary.Cell><Table.Summary.Cell index={3} align="right">{fmtQty(totalQty)}</Table.Summary.Cell></Table.Summary.Row>}
         columns={[
-          { title: 'Vị trí – Hạng mục', width: 330, render: (_, l) => <WiPicker value={l.work_item_id} disabled={!editable && !isNew} style={{ width: 330 }}
+          { title: 'Vị trí – Hạng mục', width: 330, render: (_, l) => <WiPicker value={l.work_item_id} disabled={!editable} style={{ width: 330 }}
             onChange={(v, w) => setLine(l.key, { work_item_id: v, zone_id: w?.zone_id })} /> },
-          { title: 'Vật tư', width: 260, render: (_, l) => <ItemSelect kinds={['VT']} value={l.item_id} disabled={(!editable && !isNew) || prog[l.id]?.received > 0} onChange={(v) => setLine(l.key, { item_id: v })} style={{ width: 260 }} /> },
+          { title: 'Vật tư', width: 260, render: (_, l) => <ItemSelect kinds={['VT']} value={l.item_id} disabled={(!editable) || prog[l.id]?.received > 0} onChange={(v) => setLine(l.key, { item_id: v })} style={{ width: 260 }} /> },
           { title: 'ĐVT', render: (_, l) => unitName(itemById(l.item_id)?.unit_id) },
-          { title: 'KL yêu cầu', width: 120, render: (_, l) => <InputNumber value={l.qty} min={0} disabled={!editable && !isNew} onChange={(v) => setLine(l.key, { qty: v })} style={{ width: 110 }} /> },
-          { title: 'Ngày cần hàng', width: 140, render: (_, l) => <DatePicker value={l.need_date} format="DD/MM/YYYY" disabled={!editable && !isNew} onChange={(v) => setLine(l.key, { need_date: v })} /> },
-          { title: 'Ghi chú', render: (_, l) => <Input value={l.note} disabled={!editable && !isNew} onChange={(e) => setLine(l.key, { note: e.target.value })} style={{ minWidth: 120 }} /> },
+          { title: 'KL yêu cầu', width: 120, render: (_, l) => <InputNumber value={l.qty} min={0} disabled={!editable} onChange={(v) => setLine(l.key, { qty: v })} style={{ width: 110 }} /> },
+          { title: 'Ngày cần hàng', width: 140, render: (_, l) => <DatePicker value={l.need_date} format="DD/MM/YYYY" disabled={!editable} onChange={(v) => setLine(l.key, { need_date: v })} /> },
+          { title: 'Ghi chú', render: (_, l) => <Input value={l.note} disabled={!editable} onChange={(e) => setLine(l.key, { note: e.target.value })} style={{ minWidth: 120 }} /> },
           !isNew && { title: 'Đã cấp', align: 'right', render: (_, l) => fmtQty(prog[l.id]?.supplied) },
           !isNew && { title: '%', align: 'right', render: (_, l) => { const p = prog[l.id] && pct(prog[l.id].supplied, prog[l.id].qty); return <span style={{ color: p > 100 ? '#d46b08' : undefined }}>{fmtPct(p)}</span> } },
-          { title: '', render: (_, l) => (editable || isNew) && <Button size="small" type="text" danger icon={<DeleteOutlined />} disabled={prog[l.id]?.received > 0} title={prog[l.id]?.received > 0 ? 'Dòng đã có phiếu nhập' : 'Xóa dòng'} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} /> },
+          { title: '', render: (_, l) => editable && <Button size="small" type="text" danger icon={<DeleteOutlined />} disabled={prog[l.id]?.received > 0} title={prog[l.id]?.received > 0 ? 'Dòng đã có phiếu nhập' : 'Xóa dòng'} onClick={() => { em.setDirty(); setLines((ls) => ls.filter((x) => x.key !== l.key)) }} /> },
         ].filter(Boolean) as any} />
       </div>
       <AuditFooter r={po} />
-      {bulk && <BulkLines onClose={(rows) => { setBulk(false); if (rows?.length) setLines((ls) => [...ls.filter((l) => l.item_id || l.qty || l.work_item_id), ...rows]) }} />}
-      {paste && <PasteLines onClose={(rows) => { setPaste(false); if (rows?.length) setLines((ls) => [...ls.filter((l) => l.item_id || l.qty), ...rows]) }} />}
+      {bulk && <BulkLines onClose={(rows) => { setBulk(false); if (rows?.length) { em.setDirty(); setLines((ls) => [...ls.filter((l) => l.item_id || l.qty || l.work_item_id), ...rows]) } }} />}
+      {paste && <PasteLines onClose={(rows) => { setPaste(false); if (rows?.length) { em.setDirty(); setLines((ls) => [...ls.filter((l) => l.item_id || l.qty), ...rows]) } }} />}
     </div>
   )
 }

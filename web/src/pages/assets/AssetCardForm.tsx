@@ -6,7 +6,7 @@ import { Alert, App as AntApp, AutoComplete, Card, Col, DatePicker, Form, Input,
 import dayjs from 'dayjs'
 import { useApp, useLookups } from '../../context'
 import { AuditFooter, ImageField, NoProject, PageHeader, StatusTag } from '../../components'
-import { HotkeyBar, enterToNext } from '../../hotkeys'
+import { EscHint, HotkeyBar, enterToNext, useEditMode } from '../../hotkeys'
 import { ASSET_GROUPS, ASSET_KINDS, ASSET_MANUAL_STATUS, ASSET_STATUS } from '../../lib/constants'
 import { fmtMoney, numFormatter, numParser, toISO } from '../../lib/format'
 import { assetValue } from '../../lib/asset'
@@ -26,6 +26,8 @@ export default function AssetCardForm() {
   const [groups, setGroups] = useState<string[]>(ASSET_GROUPS)
   const [busy, setBusy] = useState(false)
   const canEdit = perm('asset', 'edit')
+  // v2.6: Xem → F2 Sửa → F3 Ghi rồi về Xem; Esc về Sổ (đang sửa có thay đổi thì hỏi)
+  const em = useEditMode({ isNew, onExit: () => nav('/assets') })
   const w = Form.useWatch([], form) || {}
 
   useEffect(() => {
@@ -44,6 +46,7 @@ export default function AssetCardForm() {
 
   // Đổi đơn giá / số lượng → nguyên giá = đơn giá × SL (làm tròn đồng); vẫn sửa tay được
   const onValues = (ch: any, all: any) => {
+    em.setDirty()
     if (('unit_price' in ch || 'qty' in ch) && all.unit_price != null && all.qty != null) form.setFieldValue('original_value', Math.round(Number(all.unit_price) * Number(all.qty)))
   }
   const val = assetValue({ original_value: w.original_value, useful_months: w.useful_months, use_start_date: w.use_start_date ? toISO(w.use_start_date) : null, residual_value: rec?.residual_value ?? w.original_value })
@@ -64,25 +67,25 @@ export default function AssetCardForm() {
       message.success('Đã ghi thẻ')
       if (next === 'new') { nav('/assets/card/new', { replace: true }); form.resetFields(); setRec(null) }
       else if (isNew) nav('/assets/card/' + rid, { replace: true })
-      else setRec(await q(sb.from('assets').select('*').eq('id', id).single()))
+      else { em.stopEdit(); setRec(await q(sb.from('assets').select('*').eq('id', id).single())) }
     } catch (e: any) { message.error(e.message) } finally { setBusy(false) }
   }
 
   if (!projectId) return <NoProject />
-  const dis = !canEdit
+  const dis = !canEdit || !em.editing
   const placeOptions = [...projects.map((p: any) => ({ value: p.id, label: `${p.code} – ${p.name}` })), { value: 'central', label: 'Tổng kho' }]
   return (
     <div className="panel">
       <PageHeader title={isNew ? 'Thẻ tài sản / CCDC mới' : `Thẻ ${rec?.code ?? ''}`} sub={<a onClick={() => nav('/assets')}>← Sổ tài sản & CCDC</a>}
         extra={rec && <StatusTag status={rec.status} map={ASSET_STATUS} />} />
       <HotkeyBar actions={[
-        { k: 'F1', disabled: true, hint: 'Đang xem thẻ này' },
-        { k: 'F2', run: canEdit && (() => document.querySelector<HTMLInputElement>('.voucher-form input:not([disabled])')?.focus()), hint: 'Đưa con trỏ vào ô đầu' },
-        { k: 'F3', run: canEdit && (() => save()), primary: true, loading: busy },
-        { k: 'F4', run: canEdit && (() => nav('/assets/card/new')), hint: 'Thẻ mới' },
+        { k: 'F1', disabled: true, hint: em.editing ? 'Đang sửa' : 'Đang xem thẻ này' },
+        { k: 'F2', run: !em.editing && canEdit && em.startEdit, hint: canEdit ? 'Sửa thẻ này' : 'Cần quyền Sửa ở CCDC & Tài sản' },
+        { k: 'F3', run: em.editing && canEdit && (() => save()), primary: em.editing, loading: busy, hint: 'Ghi thẻ rồi về chế độ Xem' },
+        { k: 'F4', run: !em.editing && canEdit && (() => nav('/assets/card/new')), hint: 'Thẻ mới' },
         { k: 'F5', disabled: true, hint: 'Dùng ở Sổ' },
         { k: 'F8', disabled: true, hint: 'Xóa ở Sổ (chỉ thẻ chưa có phiếu)' },
-      ]} />
+      ]} extra={<EscHint editing={em.editing} />} />
       {rec?.note?.startsWith('Chuyển từ danh mục') && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="Thẻ chuyển tự động từ danh mục cũ: nhập lại Số lượng, Nguyên giá, Nơi quản lý cho đúng." />}
       <div className="voucher-form" onKeyDownCapture={enterToNext()}>
         <Form form={form} layout="vertical" disabled={dis} onValuesChange={onValues}>

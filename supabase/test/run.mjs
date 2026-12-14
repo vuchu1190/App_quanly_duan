@@ -568,5 +568,57 @@ await ok('Dự án chưa phát sinh: người có tích Xóa (không phải Qu�
   eq((await one('admin', `select count(*) c from audit_log where table_name='projects' and action='delete' and record_id=$1`, [p])).c, 1, 'nhật ký')
 })
 
+console.log('015 – Sửa thẳng phiếu đã ghi sổ')
+await db.exec(readFileSync(new URL('../migrations/015_edit_posted.sql', import.meta.url), 'utf8'))
+const vs = async (u, kind, id, h, ls, post) => (await one(u, 'select voucher_save($1,$2,$3::jsonb,$4::jsonb,$5) r', [kind, id, JSON.stringify(h), JSON.stringify(ls), post])).r
+const stockLines = async (id) => (await as('admin', 'select qty from stock_lines where voucher_id=$1 order by sort', [id])).map((r) => Number(r.qty))
+let E
+await ok('Phiếu mới lưu + ghi sổ một lần, có số', async () => {
+  const b = await bal()
+  const r = await vs('cbkt', 'stock', null, { type: 'NK', project_id: P, warehouse_id: await WH(), date: '2026-12-20' }, [{ item_id: VT, qty: 275, sort: 0 }], true)
+  E = r.id; eq(r.status, 'posted', 'tt'); eq(await bal(), b + 275, 'tồn')
+  eq(!!(await one('admin', 'select no from stock_vouchers where id=$1', [E])).no, true, 'có số')
+})
+await ok('Sửa phiếu đã ghi sổ 275 → 270: vẫn Đã ghi sổ, giữ số, tồn giảm 5', async () => {
+  const b = await bal(); const no = (await one('admin', 'select no from stock_vouchers where id=$1', [E])).no
+  const r = await vs('cbkt', 'stock', E, { date: '2026-12-20', description: 'sửa SL' }, [{ item_id: VT, qty: 270, sort: 0 }], true)
+  eq(r.status, 'posted', 'tt'); eq(await bal(), b - 5, 'tồn'); eq((await one('admin', 'select no from stock_vouchers where id=$1', [E])).no, no, 'số')
+  eq((await stockLines(E))[0], 270, 'SL')
+})
+await ok('Sửa lỗi giữa chừng: phiếu giữ nguyên Đã ghi sổ và nội dung cũ', async () => {
+  const b = await bal()
+  await throws('  Ghi sổ phiếu không còn dòng', () => vs('cbkt', 'stock', E, { date: '2026-12-20', description: 'xóa dòng' }, [], true), /chưa có dòng/)
+  eq((await one('admin', 'select status, description d from stock_vouchers where id=$1', [E])).status, 'posted', 'tt')
+  eq((await one('admin', 'select description d from stock_vouchers where id=$1', [E])).d, 'sửa SL', 'diễn giải cũ')
+  eq((await stockLines(E))[0], 270, 'SL cũ'); eq(await bal(), b, 'tồn')
+})
+await throws('Không đổi ngày phiếu sang năm khác', () => vs('cbkt', 'stock', E, { date: '2027-01-02' }, [{ item_id: VT, qty: 270, sort: 0 }], true), /năm khác/)
+await throws('QS (chỉ Xem phiếu kho) không sửa được phiếu đã ghi sổ', () => vs('qs', 'stock', E, { date: '2026-12-20' }, [{ item_id: VT, qty: 1, sort: 0 }], true), /quyền/)
+await ok('Chọn Nháp + Ghi: phiếu về Nháp, không tính vào tồn', async () => {
+  const b = await bal()
+  eq((await vs('cbkt', 'stock', E, { date: '2026-12-20' }, [{ item_id: VT, qty: 270, sort: 0 }], false)).status, 'draft', 'tt'); eq(await bal(), b - 270, 'tồn')
+})
+await ok('Quỹ được phép âm: phiếu chi lớn hơn tồn quỹ vẫn ghi sổ', async () => {
+  const r = await vs('tq', 'cash', null, { project_id: P, type: 'PC', date: '2026-12-20', person: 'Anh B', reason: 'Chi lớn', amount: 999e6, expense_category_id: CAT }, null, true)
+  eq(r.status, 'posted', 'tt')
+  eq(Number((await one('tq', 'select balance b from cash_balance where project_id=$1', [P])).b) < 0, true, 'quỹ âm')
+  eq((await vs('tq', 'cash', r.id, { date: '2026-12-20', amount: 500e6 }, null, true)).status, 'posted', 'sửa số tiền phiếu đã ghi sổ')
+  eq(Number((await one('admin', 'select amount a from cash_vouchers where id=$1', [r.id])).a), 500e6, 'số tiền mới')
+})
+await ok('Phiếu bàn giao đã ghi sổ: sửa SL giao 1 → 2, thẻ con tách lại đúng', async () => {
+  const c = await save('cbkt', null, { kind: 'CCDC', name: 'Máy mài', unit_id: UNIT, qty: 4, original_value: 4000000, project_id: P })
+  const h = { project_id: P, type: 'GIAO', date: '2026-12-20', holder: 'Tổ anh Nam', handed_at: '2026-12-20 08:00+07' }
+  const r = await vs('cbkt', 'asset', null, h, [{ asset_id: c, qty: 1, sort: 0 }], true); eq(r.status, 'posted', 'ghi sổ')
+  eq((await cardOf(c)).qty, '3.00', 'gốc còn 3')
+  eq((await vs('cbkt', 'asset', r.id, h, [{ asset_id: c, qty: 2, sort: 0 }], true)).status, 'posted', 'sửa')
+  eq((await cardOf(c)).qty, '2.00', 'gốc còn 2'); eq((await one('admin', 'select sum(qty) q, count(*) n from assets where parent_id=$1', [c])).q, '2.00', 'thẻ con 2')
+  eq((await one('admin', 'select count(*) n from assets where parent_id=$1', [c])).n, 1, 'một thẻ con')
+})
+await throws('Phiếu đã hủy không sửa được', async () => {
+  const r = await vs('cbkt', 'stock', null, { type: 'NK', project_id: P, warehouse_id: await WH(), date: '2026-12-21' }, [{ item_id: VT, qty: 1, sort: 0 }], true)
+  await act('cbkt', 'stock_action', r.id, 'cancel')
+  await vs('cbkt', 'stock', r.id, { date: '2026-12-21' }, [{ item_id: VT, qty: 2, sort: 0 }], true)
+}, /đã hủy/)
+
 console.log(`\n${pass} đạt, ${fail} lỗi`)
 process.exit(fail ? 1 : 0)

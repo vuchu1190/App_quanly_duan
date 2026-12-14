@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Alert, App as AntApp, AutoComplete, Col, DatePicker, Form, Input, InputNumber, Row, TreeSelect, Typography } from 'antd'
+import { App as AntApp, AutoComplete, Col, DatePicker, Form, Input, InputNumber, Row, TreeSelect, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { useApp, useLookups } from '../../context'
-import { AuditFooter, ImageField, PageHeader, StatusTag, VoucherActions, WiPicker } from '../../components'
+import { AuditFooter, ImageField, PageHeader, StatusTag, VoucherActions, WiPicker, useMonthLocked } from '../../components'
 import { CASH_SOURCES } from '../../lib/constants'
 import { fmtMoney, moneyToWords, numFormatter, numParser, toISO } from '../../lib/format'
 import { rpc, sb, q } from '../../lib/supabase'
-import { VoucherFormKeys, enterToNext } from '../../hotkeys'
+import { VoucherFormKeys, enterToNext, useEditMode } from '../../hotkeys'
 import { useBulkDelete } from '../../importui'
 
 export default function CashForm() {
@@ -16,7 +16,7 @@ export default function CashForm() {
   const isNew = id === 'new'
   const { projectId, project, perm, session, isAdmin } = useApp()
   const { expenseCats } = useLookups()
-  const { message } = AntApp.useApp()
+  const { message, modal } = AntApp.useApp()
   const nav = useNavigate()
   const [form] = Form.useForm()
   const [v, setV] = useState<any>(null)
@@ -24,6 +24,8 @@ export default function CashForm() {
   const [postMode, setPostMode] = useState(id === 'new' && sp.get('st') !== 'draft')
   const [persons, setPersons] = useState<string[]>([])
   const amount = Form.useWatch('amount', form)
+  const [busy, setBusy] = useState(false)
+  const em = useEditMode({ isNew, onExit: () => nav('/cash') })
 
   const load = async () => {
     if (!projectId) return
@@ -35,25 +37,37 @@ export default function CashForm() {
   }
   useEffect(() => { load().catch((e) => message.error(e.message)) }, [id, projectId])
 
-  const editable = (isNew || v?.status === 'draft') && perm('cash', 'edit')
-  const overLimit = false   // v2.3 bỏ bước duyệt phiếu chi vượt hạn mức
-  const save = async () => {
-    const h = await form.validateFields()
+  const canEditPerm = perm('cash', 'edit')
+  const locked = useMonthLocked(projectId, v?.date)
+  // v2.6: phiếu Nháp và Đã ghi sổ đều sửa được bằng F2 (phiếu Đã hủy thì không)
+  const canEdit = !!v && v.status !== 'cancelled' && canEditPerm && !locked
+  const editHint = !canEditPerm ? 'Cần quyền Sửa ở Quỹ tiền mặt' : v?.status === 'cancelled' ? 'Phiếu đã hủy không sửa được' : locked ? 'Tháng của phiếu đã khóa sổ' : ''
+  const editable = em.editing && canEditPerm
+  const startEdit = () => { setPostMode(v?.status === 'posted'); em.startEdit() }
+  const signed = (t: string, a: number) => (t === 'PT' ? 1 : -1) * Number(a || 0)
+
+  // v2.6: lưu + ghi sổ / để Nháp trong một lần (voucher_save); phiếu đã ghi sổ sửa thẳng, lỗi thì giữ nguyên phiếu cũ
+  const doSave = async (h: any) => {
     const row = { ...h, date: toISO(h.date), type, project_id: projectId, zone_id: h.zone_id ?? null, work_item_id: h.work_item_id ?? null,
       source: type === 'PT' ? h.source : null, expense_category_id: type === 'PC' ? h.expense_category_id : null }
-    if (isNew) return (await q(sb.from('cash_vouchers').insert(row).select().single())).id
-    await q(sb.from('cash_vouchers').update(row).eq('id', v.id)); return v.id
+    setBusy(true)
+    try {
+      const r = await rpc('voucher_save', { p_kind: 'cash', p_id: v?.id ?? null, p_header: row, p_lines: null, p_post: postMode })
+      message.success(r.status === 'posted' ? 'Đã ghi sổ' : 'Đã lưu nháp')
+      if (isNew) nav('/cash/' + r.id, { replace: true })
+      else { em.stopEdit(); await load() }
+    } catch (e: any) { message.error(e.message) } finally { setBusy(false) }
   }
+  // v2.6: quỹ được phép âm – chỉ cảnh báo trước khi ghi sổ
   const onSave = async () => {
-    try { const vid = await save(); message.success('Đã lưu nháp'); if (isNew) nav('/cash/' + vid, { replace: true }); else await load() }
-    catch (e: any) { if (!e?.errorFields) message.error(e.message) }
-  }
-  const saveAndSubmit = async () => {
-    let vid: string
-    try { vid = await save() } catch (e: any) { if (!e?.errorFields) message.error(e.message); return }
-    try { const r = await rpc('cash_action', { p_id: vid, p_action: 'submit', p_reason: null }); message.success(r === 'pending' ? 'Vượt hạn mức: đã gửi Chỉ huy trưởng duyệt' : 'Đã ghi sổ') }
-    catch (e: any) { message.error(e.message + ' (phiếu đã lưu nháp)') }
-    nav('/cash/' + vid, { replace: true })
+    let h: any
+    try { h = await form.validateFields() } catch { return }
+    if (!postMode) return doSave(h)
+    const cur = Number((await q(sb.from('cash_balance').select('balance').eq('project_id', projectId)))[0]?.balance ?? 0)
+    const after = cur - (v?.status === 'posted' ? signed(v.type, v.amount) : 0) + signed(type, h.amount)
+    if (after >= 0) return doSave(h)
+    modal.confirm({ title: 'Ghi sổ sẽ làm tồn quỹ bị âm', okText: 'Vẫn ghi sổ', cancelText: 'Xem lại', onOk: () => doSave(h),
+      content: `Tồn quỹ hiện tại ${fmtMoney(cur)} đ → sau khi ghi ${fmtMoney(after)} đ.` })
   }
 
   // F8 xóa: phiếu Nháp (người lập hoặc có quyền Xóa); Quản trị xóa thêm phiếu Đã hủy
@@ -70,15 +84,13 @@ export default function CashForm() {
     <div className="panel">
       <PageHeader title={v?.no ? `${label} ${v.no}` : `${label} mới`} sub={project?.name} extra={<>
         {v && <StatusTag status={v.status} />}
-        {v && <VoucherActions rpcName="cash_action" record={v} module="cash" needsApproval={overLimit} onSave={editable ? save : undefined} onDone={load} printUrl={`/print/cash/${v.id}`} />}
+        {v && <VoucherActions rpcName="cash_action" record={v} module="cash" editing={em.editing} onDone={load} printUrl={`/print/cash/${v.id}`} />}
       </>} />
-      <VoucherFormKeys editable={editable} postMode={postMode} setPostMode={setPostMode} postLabel={overLimit ? 'Ghi sổ (gửi duyệt)' : 'Ghi sổ'}
-        onPost={saveAndSubmit} onDraft={onSave} onNew={perm('cash', 'edit') && createNext}
+      <VoucherFormKeys editing={editable} canEdit={canEdit} editHint={editHint} onEdit={startEdit} postMode={postMode} setPostMode={setPostMode}
+        onSave={onSave} busy={busy} onNew={canEditPerm && createNext}
         onDelete={canDelete && (() => delOne.ask([v]))} deleteHint={canDelete ? 'Xóa phiếu này' : 'Chỉ xóa được phiếu Nháp (người lập hoặc có quyền Xóa)'} />
-      {v?.reject_reason && v.status === 'draft' && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`Bị trả lại: ${v.reject_reason}`} />}
-      {overLimit && editable && <Alert type="info" showIcon style={{ marginBottom: 12 }} message={`Số tiền vượt hạn mức ${fmtMoney(project?.cash_limit)} đ: phiếu sẽ chờ Chỉ huy trưởng duyệt.`} />}
       <div className="voucher-form" onKeyDownCapture={enterToNext()}>
-      <Form form={form} layout="vertical" disabled={!editable} style={{ maxWidth: 900 }}>
+      <Form form={form} layout="vertical" disabled={!editable} style={{ maxWidth: 900 }} onValuesChange={em.setDirty}>
         <Row gutter={12}>
           <Col xs={12} md={6}><Form.Item name="date" label="Ngày" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>
           <Col xs={24} md={10}><Form.Item name="person" label={type === 'PT' ? 'Người nộp' : 'Người nhận'} rules={[{ required: true }]}>

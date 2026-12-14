@@ -6,7 +6,7 @@ import dayjs from 'dayjs'
 import { useApp, useLookups } from '../../context'
 import { NoProject, PageHeader, ZoneSelect } from '../../components'
 import { ImportButton } from '../../importui'
-import { HotkeyBar, enterToNext } from '../../hotkeys'
+import { EscHint, HotkeyBar, enterToNext, focusFirst, useConfirmLeave, useEscape } from '../../hotkeys'
 import { useImports } from '../../imports'
 import { numFormatter, numParser, toISO, fmtQty } from '../../lib/format'
 import { norm } from '../../lib/importer'
@@ -29,6 +29,10 @@ export default function ProjectTree() {
   const [search, setSearch] = useState('')
   const [expanded, setExpanded] = useState<Key[] | null>(null)
   const [form] = Form.useForm()
+  // v2.6: khung bên phải có chế độ Xem / Sửa. Mục mới mở thẳng ở Sửa.
+  const [editing, setEditing] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const leave = useConfirmLeave()
   const editable = perm('zone', 'edit')
   const deletable = perm('zone', 'delete')
   const imp = useImports()
@@ -53,8 +57,11 @@ export default function ProjectTree() {
     return { data: [{ key: 'p:' + project.id, title: <b>{project.code} – {project.name}</b>, children: tree.roots.map(mk).filter(Boolean) }], allKeys, defKeys }
   }, [project, tree, search])
 
-  const open = (s: Sel) => {
-    setSel(s); form.resetFields()
+  // Đang sửa có thay đổi chưa ghi mà bấm sang mục khác → hỏi trước
+  const open = (s: Sel) => leave(editing && dirty, () => openNow(s))
+  const openNow = (s: Sel) => {
+    setSel(s); form.resetFields(); setEditing(!!s && !s.id); setDirty(false)
+    if (s && !s.id) focusFirst()
     if (!s) return
     if (s.type === 'project') {
       const p = s.id ? project : { cash_limit: 5000000 }
@@ -79,7 +86,7 @@ export default function ProjectTree() {
         if (sel!.id) await q(sb.from('work_items').update(v).eq('id', sel!.id))
         else await q(sb.from('work_items').insert({ ...v, zone_id: sel!.parent }))
       }
-      await reload(); message.success('Đã lưu'); if (!sel!.id) setSel(null)
+      await reload(); message.success('Đã ghi'); setEditing(false); setDirty(false); if (!sel!.id) setSel(null)
     } catch (e: any) { message.error(e.message) }
   }
 
@@ -106,7 +113,10 @@ export default function ProjectTree() {
   const selZone = sel?.type === 'zone' && sel.id ? sel.id : null
   const lvl = sel?.type === 'zone' ? (sel.id ? tree.depth(sel.id) : sel.parent ? tree.depth(sel.parent) + 1 : 0) : 0
   const canSave = !!sel && (sel.type === 'project' ? isAdmin : editable)
-  const canDel = !!sel && !!sel.id && deletable
+  const canDel = !!sel && !!sel.id && deletable && !editing
+  const startEdit = () => { setEditing(true); setDirty(false); focusFirst() }
+  // Esc: đang sửa → hỏi nếu chưa ghi rồi đóng khung; đang xem → đóng khung
+  useEscape(sel && (() => leave(editing && dirty, () => { setSel(null); setEditing(false) })))
   const delTitle = sel?.type === 'project' ? `Xóa dự án ${project?.code}? Vị trí, hạng mục và kho dự án (còn trống) bị xóa theo.`
     : sel?.type === 'zone' ? 'Xóa vị trí này?' : 'Xóa hạng mục này?'
   if (!project && !isAdmin) return <NoProject />
@@ -122,13 +132,13 @@ export default function ProjectTree() {
       </>} />
       <HotkeyBar actions={[
         { k: 'F1', disabled: true, hint: 'Bấm vào cây bên trái để xem' },
-        { k: 'F2', disabled: true, hint: 'Bấm vào cây bên trái rồi sửa ở khung bên phải' },
-        { k: 'F3', run: canSave && save, primary: true, label: 'Lưu' },
-        { k: 'F4', run: project && editable && (() => open({ type: 'zone', parent: selZone })), label: selZone ? 'Vị trí con' : 'Vị trí cấp 1', hint: 'Thêm vị trí (đang chọn vị trí thì thêm vị trí con)' },
+        { k: 'F2', run: !editing && !!sel?.id && canSave && startEdit, hint: sel?.id ? (canSave ? 'Sửa mục đang chọn' : 'Cần quyền Sửa') : 'Bấm vào cây bên trái để chọn' },
+        { k: 'F3', run: editing && canSave && save, primary: editing, label: 'Ghi', hint: 'Ghi rồi về chế độ Xem' },
+        { k: 'F4', run: !editing && project && editable && (() => open({ type: 'zone', parent: selZone })), label: selZone ? 'Vị trí con' : 'Vị trí cấp 1', hint: 'Thêm vị trí (đang chọn vị trí thì thêm vị trí con)' },
         { k: 'F5', run: () => document.querySelector<HTMLInputElement>('.tree-search input')?.focus(), label: 'Tìm' },
         { k: 'F8', run: canDel && (() => modalApi.confirm({ title: delTitle, okText: 'Xóa', okButtonProps: { danger: true }, cancelText: 'Thôi', onOk: del })), danger: true,
           hint: 'Xóa dự án / vị trí / hạng mục chưa phát sinh PO, phiếu, tiến độ (cần tích Xóa)' },
-      ]} />
+      ]} extra={sel && <EscHint editing={editing} />} />
       <Row gutter={16}>
         <Col xs={24} md={12}>
           {project ? <>
@@ -153,7 +163,7 @@ export default function ProjectTree() {
               {sel.type === 'wi' && <Typography.Paragraph type="secondary" style={{ marginTop: -6 }}>
                 Thuộc: {tree.path((sel.id ? workItems.find((w) => w.id === sel.id)?.zone_id : sel.parent) ?? '')}</Typography.Paragraph>}
               <div className="voucher-form" onKeyDownCapture={enterToNext()}>
-              <Form form={form} layout="vertical" disabled={sel.type === 'project' ? !isAdmin : !editable}>
+              <Form form={form} layout="vertical" disabled={!editing || !canSave} onValuesChange={() => setDirty(true)}>
                 {sel.type === 'project' && <>
                   <Row gutter={8}><Col span={8}><Form.Item name="code" label="Mã dự án" rules={[{ required: true }]}><Input disabled={!!sel.id} /></Form.Item></Col>
                     <Col span={16}><Form.Item name="name" label="Tên" rules={[{ required: true }]}><Input /></Form.Item></Col></Row>
@@ -180,9 +190,10 @@ export default function ProjectTree() {
               </Form>
               </div>
               <Space wrap>
-                {(sel.type === 'project' ? isAdmin : editable) && <Button type="primary" onClick={save}>Lưu</Button>}
-                {selZone && editable && <Button icon={<PlusOutlined />} onClick={() => open({ type: 'zone', parent: selZone })}>Vị trí con</Button>}
-                {selZone && editable && <Button icon={<PlusOutlined />} onClick={() => open({ type: 'wi', parent: selZone })}>Hạng mục</Button>}
+                {canSave && !editing && <Button onClick={startEdit}>Sửa <span className="kbd">F2</span></Button>}
+                {canSave && editing && <Button type="primary" onClick={save}>Ghi <span className="kbd">F3</span></Button>}
+                {selZone && editable && !editing && <Button icon={<PlusOutlined />} onClick={() => open({ type: 'zone', parent: selZone })}>Vị trí con</Button>}
+                {selZone && editable && !editing && <Button icon={<PlusOutlined />} onClick={() => open({ type: 'wi', parent: selZone })}>Hạng mục</Button>}
                 {selZone && editable && <Button icon={<CopyOutlined />} onClick={() => setClone(selZone)}>Nhân bản</Button>}
                 {canDel && (
                   <Popconfirm title={delTitle} okText="Xóa" okButtonProps={{ danger: true }} cancelText="Thôi" onConfirm={del}>

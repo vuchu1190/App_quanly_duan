@@ -65,7 +65,7 @@ export default function Items() {
       <HotkeyBar actions={[
         { k: 'F1', run: selected && (() => setView(selected)), hint: 'Xem mã đang chọn' },
         { k: 'F2', run: selected && canEdit(selected) && (() => setEdit(selected)), hint: 'Sửa mã đang chọn (Quản trị hoặc người tạo)' },
-        { k: 'F3', disabled: true, hint: 'Dùng trong hộp sửa (nút Lưu)' },
+        { k: 'F3', disabled: true, hint: 'Dùng trong hộp sửa (Ghi)' },
         { k: 'F4', run: canAdd && (() => setEdit({})), primary: true },
         { k: 'F5', run: () => setShowFilter((x) => !x) },
         { k: 'F8', run: (bulk.keys.length || (selected && canDel(selected))) && (() => bulk.ask(bulk.keys.length ? undefined : [selected])), danger: true,
@@ -81,7 +81,7 @@ export default function Items() {
       <DataTable id="items-1" rowKey="id" size="small" dataSource={rows} columns={cols} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
         onRow={(r) => ({ onClick: () => setSelected(r), onDoubleClick: () => openRow(r), style: { cursor: 'pointer', background: r.id === selected?.id ? ROW_SELECTED_BG : undefined } })} />
       <RowKeyHint />
-      {view && <ItemModal record={view} readOnly onClose={() => setView(null)} />}
+      {view && <ItemModal record={view} readOnly canEdit={canEdit(view)} onClose={() => setView(null)} />}
       {edit && <ItemModal record={edit.id ? edit : undefined} kinds={edit.id ? undefined : [kind]} onClose={() => setEdit(null)} />}
       {merge && <MergeModal onClose={() => setMerge(false)} kind={kind} />}
     </div>

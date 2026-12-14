@@ -1,10 +1,10 @@
 // Phím tắt dùng chung cho mọi màn hình nhập liệu (Danh mục, PO, Phiếu kho, Khóa sổ).
-//  F1 Xem · F2 Sửa · F3 Ghi / lưu · F4 Tạo mới · F5 Lọc · F8 Xóa · F10 Khóa / mở sổ
+//  F1 Xem · F2 Sửa · F3 Ghi / lưu · F4 Tạo mới · F5 Lọc · F8 Xóa · F10 Khóa / mở sổ · Esc thoát (v2.6)
 //  Bảng: ↑ ↓ chọn dòng · Space tích chọn · Enter mở
 //  Form: Enter sang ô tiếp theo và bôi chọn sẵn nội dung để gõ đè
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
-import { Button, Radio, Tooltip } from 'antd'
+import { App as AntApp, Button, Radio, Tooltip } from 'antd'
 
 export type HotKey = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F8' | 'F10'
 const LABEL: Record<HotKey, string> = { F1: 'Xem', F2: 'Sửa', F3: 'Ghi', F4: 'Tạo mới', F5: 'Lọc', F8: 'Xóa', F10: 'Khóa / mở sổ' }
@@ -13,7 +13,7 @@ const LABEL: Record<HotKey, string> = { F1: 'Xem', F2: 'Sửa', F3: 'Ghi', F4: '
 export const ROW_SELECTED_BG = '#dcefe1'
 
 // Đang có hộp thoại / ngăn kéo mở → phím tắt của trang không chạy (để hộp thoại tự xử lý Enter / Esc)
-const overlayOpen = () => !!document.querySelector('.ant-modal-wrap:not([style*="display: none"]), .ant-drawer-open, .ant-picker-dropdown:not(.ant-picker-dropdown-hidden)')
+export const overlayOpen = () => !!document.querySelector('.ant-modal-wrap:not([style*="display: none"]), .ant-drawer-open, .ant-picker-dropdown:not(.ant-picker-dropdown-hidden)')
 // Con trỏ đang ở ô nhập → mũi tên / Space / Enter là của ô nhập
 const typing = (el: EventTarget | null) => {
   const t = el as HTMLElement | null
@@ -127,28 +127,82 @@ export const focusLastRow = (box: HTMLElement, tableSelector = '.lines-table') =
   if (f) focusField(f)
 }, 60)
 
+/** Esc trên cả trang (bỏ qua khi đang mở hộp thoại, lịch, hoặc danh sách của ô chọn – để chúng tự đóng trước). */
+export function useEscape(fn: (() => void) | null | false | undefined) {
+  const ref = useRef(fn)
+  useEffect(() => { ref.current = fn })
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || overlayOpen()) return
+      if ((e.target as HTMLElement)?.getAttribute?.('aria-expanded') === 'true') return
+      if (document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')) return
+      if (ref.current) { e.preventDefault(); ref.current() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+}
+
+/** Hỏi trước khi bỏ thay đổi chưa ghi. Chưa đổi gì thì làm luôn. */
+export function useConfirmLeave() {
+  const { modal } = AntApp.useApp()
+  return (dirty: boolean, go: () => void) => dirty
+    ? modal.confirm({ title: 'Thoát mà không ghi?', content: 'Các thay đổi chưa ghi (F3) sẽ mất.', okText: 'Thoát', okButtonProps: { danger: true }, cancelText: 'Ở lại sửa', onOk: go })
+    : go()
+}
+
+/**
+ * Chế độ Xem / Sửa (v2.6) – dùng chung cho mọi form phiếu, thẻ, PO, danh mục.
+ *  Xem: ô nhập khóa; F2 → Sửa (kể cả phiếu đã ghi sổ); Esc → về danh sách.
+ *  Sửa: F3 ghi rồi về Xem; Esc → hỏi nếu có thay đổi chưa ghi, rồi về danh sách.
+ *  Phiếu / thẻ mới mở thẳng ở chế độ Sửa.
+ */
+export function useEditMode({ isNew, onExit }: { isNew: boolean; onExit: () => void }) {
+  const [editing, setEditing] = useState(isNew)
+  const [dirty, setDirty] = useState(false)
+  const leave = useConfirmLeave()
+  useEscape(() => editing ? leave(dirty, onExit) : onExit())
+  return {
+    editing, dirty, setDirty: () => { if (editing) setDirty(true) },
+    startEdit: () => { setEditing(true); setDirty(false); focusFirst() },
+    stopEdit: () => { setEditing(false); setDirty(false) },
+  }
+}
+/** Đưa con trỏ vào ô nhập đầu tiên của form đang sửa */
+export const focusFirst = (sel = '.voucher-form') => setTimeout(() => {
+  const f = document.querySelector<HTMLInputElement>(`${sel} input:not([disabled])`)
+  if (f) focusField(f)
+}, 80)
+
 /**
  * Thanh phím của form phiếu (kho, CCDC, quỹ – dùng chung):
- * F2 vào ô đầu · F3 Ghi theo nút chọn Ghi sổ / Nháp · F4 phiếu mới (kế thừa trạng thái) · F8 xóa phiếu đang xem.
+ * Xem: F2 sang Sửa (kể cả phiếu đã ghi sổ) · F4 phiếu mới · F8 xóa · Esc về danh sách.
+ * Sửa: F3 Ghi theo nút chọn Ghi sổ / Nháp rồi về Xem · Esc thoát (hỏi nếu có thay đổi).
  */
-export function VoucherFormKeys({ editable, postMode, setPostMode, postLabel, onPost, onDraft, onNew, onDelete, deleteHint, extraActions }: {
-  editable: boolean; postMode: boolean; setPostMode: (v: boolean) => void; postLabel: string
-  onPost: () => void; onDraft: () => void; onNew?: (() => void) | false; onDelete?: (() => void) | false; deleteHint?: string; extraActions?: KeyAction[]
+export function VoucherFormKeys({ editing, canEdit, editHint, onEdit, postMode, setPostMode, postLabel = 'Ghi sổ', onSave, busy, onNew, onDelete, deleteHint, extraActions }: {
+  editing: boolean; canEdit: boolean; editHint?: string; onEdit: () => void
+  postMode: boolean; setPostMode: (v: boolean) => void; postLabel?: string; onSave: () => void; busy?: boolean
+  onNew?: (() => void) | false; onDelete?: (() => void) | false; deleteHint?: string; extraActions?: KeyAction[]
 }) {
   return (
     <HotkeyBar actions={[
-      { k: 'F1', disabled: true, hint: 'Đang xem phiếu này' },
-      { k: 'F2', run: editable && (() => { const f = document.querySelector<HTMLInputElement>('.voucher-form input:not([disabled])'); if (f) focusField(f) }),
-        hint: editable ? 'Đưa con trỏ vào ô đầu tiên' : 'Phiếu không ở trạng thái Nháp: bấm Bỏ ghi sổ trước khi sửa' },
-      { k: 'F3', run: editable && (postMode ? onPost : onDraft), primary: true, label: postMode ? postLabel : 'Lưu nháp' },
-      { k: 'F4', run: onNew },
+      { k: 'F1', disabled: true, hint: editing ? 'Đang sửa' : 'Đang xem phiếu này' },
+      { k: 'F2', run: !editing && canEdit && onEdit, hint: editing ? 'Đang sửa' : canEdit ? 'Sửa phiếu này' : editHint },
+      { k: 'F3', run: editing && onSave, primary: editing, loading: busy, label: 'Ghi', hint: editing ? `Ghi lại phiếu (${postMode ? postLabel : 'Nháp'}) rồi về chế độ Xem` : 'Bấm F2 để sửa trước' },
+      { k: 'F4', run: !editing && onNew },
       { k: 'F5', disabled: true, hint: 'Dùng ở danh sách phiếu' },
-      { k: 'F8', run: onDelete, danger: true, hint: deleteHint },
+      { k: 'F8', run: !editing && onDelete, danger: true, hint: deleteHint },
       ...(extraActions || []),
-    ]} extra={editable && <span className="ghi-mode">
-      <Radio.Group optionType="button" buttonStyle="solid" value={postMode ? 'post' : 'draft'} onChange={(e) => setPostMode(e.target.value === 'post')}
-        options={[{ value: 'post', label: postLabel }, { value: 'draft', label: 'Nháp' }]} />
-      <span style={{ fontSize: 12, color: '#5b665e' }}>Nháp = chưa tính vào sổ, báo cáo</span>
-    </span>} />
+    ]} extra={<>
+      {editing && <span className="ghi-mode">
+        <Radio.Group optionType="button" buttonStyle="solid" value={postMode ? 'post' : 'draft'} onChange={(e) => setPostMode(e.target.value === 'post')}
+          options={[{ value: 'post', label: postLabel }, { value: 'draft', label: 'Nháp' }]} />
+        <span style={{ fontSize: 12, color: '#5b665e' }}>Nháp = chưa tính vào sổ, báo cáo</span>
+      </span>}
+      <EscHint editing={editing} />
+    </>} />
   )
 }
+/** Nhắc phím Esc cạnh thanh nút */
+export const EscHint = ({ editing }: { editing: boolean }) =>
+  <span style={{ fontSize: 12, color: '#5b665e' }}><span className="kbd">Esc</span> {editing ? 'thoát (hỏi nếu chưa ghi)' : 'về danh sách'}</span>

@@ -4,11 +4,11 @@ import { Alert, App as AntApp, Button, Col, DatePicker, Form, Input, InputNumber
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useApp, useLookups } from '../../context'
-import { AuditFooter, ImageField, ItemSelect, PageHeader, StatusTag, VoucherActions, WiPicker } from '../../components'
+import { AuditFooter, ImageField, ItemSelect, PageHeader, StatusTag, VoucherActions, WiPicker, useMonthLocked } from '../../components'
 import { STOCK_TYPES } from '../../lib/constants'
 import { fmtQty, toISO } from '../../lib/format'
 import { rpc, sb, q } from '../../lib/supabase'
-import { VoucherFormKeys, enterToNext, focusLastRow } from '../../hotkeys'
+import { VoucherFormKeys, enterToNext, focusLastRow, useEditMode } from '../../hotkeys'
 import { useBulkDelete } from '../../importui'
 import { stockDeleteOptions } from '../../lib/stock'
 
@@ -31,7 +31,10 @@ export default function StockForm() {
   const [pos, setPos] = useState<any[]>([])
   const [balance, setBalance] = useState<Record<string, number>>({})
   const [crewIssued, setCrewIssued] = useState<any[]>([])
-  const [dirty, setDirty] = useState(false)
+  const [orig, setOrig] = useState<any[]>([])          // dòng đang lưu của phiếu (để tính tồn khi sửa phiếu đã ghi sổ)
+  const [busy, setBusy] = useState(false)
+  const em = useEditMode({ isNew, onExit: () => nav('/stock?type=' + type) })
+  const setDirty = (_?: boolean) => em.setDirty()
   // Ghi (F3) theo trạng thái chọn: Ghi sổ (mặc định với phiếu mới) hoặc Nháp. Phiếu mới bằng F4 kế thừa từ phiếu đang xem (?st=draft).
   const [postMode, setPostMode] = useState(isNew && sp.get('st') !== 'draft')
   const poId = Form.useWatch('po_id', form)
@@ -55,14 +58,14 @@ export default function StockForm() {
     const x = await q(sb.from('stock_vouchers').select('*').eq('id', id).single())
     const ls = await q(sb.from('stock_lines').select('*').eq('voucher_id', id).order('sort'))
     setV(x); setType(x.type); form.setFieldsValue({ ...x, date: dayjs(x.date) })
-    setLines(ls.length ? ls.map((l: any) => ({ ...l, key: l.id })) : [blank()]); setDirty(false)
+    setLines(ls.length ? ls.map((l: any) => ({ ...l, qty: Number(l.qty), key: l.id })) : [blank()]); setOrig(ls)
   }
   useEffect(() => { load().catch((e) => message.error(e.message)) }, [id, projectId])
 
   useEffect(() => {
     if (!wh) return
     q(sb.from('stock_balance').select('item_id, qty').eq('warehouse_id', wh)).then((r) => setBalance(Object.fromEntries(r.map((x: any) => [x.item_id, Number(x.qty)]))))
-  }, [wh, v?.status])
+  }, [wh, v])
   useEffect(() => {
     if (type !== 'TL' || !crewId) return
     q(sb.from('stock_moves').select('item_id, work_item_id, type, qty').eq('project_id', projectId).eq('crew_id', crewId).in('type', ['XK', 'TL'])).then(setCrewIssued)
@@ -76,15 +79,23 @@ export default function StockForm() {
     if (!rows.length) message.info('PO không còn dòng nào thiếu')
   }
 
-  const editable = (isNew || v?.status === 'draft') && (type === 'DK' ? isAdmin : perm('stock', 'edit'))
+  const canEditPerm = type === 'DK' ? isAdmin : perm('stock', 'edit')
+  const locked = useMonthLocked(projectId, v?.date)
+  // v2.6: phiếu Nháp và Đã ghi sổ đều sửa được bằng F2 (phiếu Đã hủy thì không)
+  const canEdit = !!v && v.status !== 'cancelled' && canEditPerm && !locked
+  const editHint = !canEditPerm ? (type === 'DK' ? 'Chỉ Quản trị sửa tồn đầu kỳ' : 'Cần quyền Sửa ở Phiếu kho') : v?.status === 'cancelled' ? 'Phiếu đã hủy không sửa được' : locked ? 'Tháng của phiếu đã khóa sổ' : ''
+  const editable = em.editing && canEditPerm
+  const startEdit = () => { setPostMode(v?.status === 'posted'); em.startEdit() }
   const setLine = (key: string, patch: any) => { setDirty(true); setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l))) }
   const plById = useMemo(() => new Map(poLines.map((l) => [l.id, l])), [poLines])
   const plLabel = (l: any) => `${tree.codePath(l.zone_id)} · ${wiById(l.work_item_id)?.code ?? ''} · ${itemById(l.item_id)?.code ?? ''} (PO ${l.po_no}, còn ${fmtQty(Math.max(0, remaining(l)))})`
 
+  // Tồn có thể xuất: tồn hiện tại + số phiếu này đang xuất (khi sửa phiếu đã ghi sổ)
+  const avail = (itemId: string) => (balance[itemId] ?? 0) + (v?.status === 'posted' ? orig.filter((o) => o.item_id === itemId).reduce((s, o) => s + Number(o.qty), 0) : 0)
   const warn = (l: any): string | null => {
     if (!l.qty) return null
     if (type === 'NK' && l.po_line_id) { const r = remaining(plById.get(l.po_line_id)); if (l.qty > r) return `Vượt số còn thiếu của PO (${fmtQty(r)})` }
-    if (['XK', 'TT', 'XH'].includes(type) && v?.status !== 'posted') { const b = balance[l.item_id] ?? 0; if (l.qty > b) return `Vượt tồn (${fmtQty(b)})` }
+    if (['XK', 'TT', 'XH'].includes(type) && editable) { const b = avail(l.item_id); if (l.qty > b) return `Vượt tồn (${fmtQty(b)})` }
     if (type === 'TL' && crewId && l.work_item_id) {
       const got = crewIssued.filter((m) => m.item_id === l.item_id && m.work_item_id === l.work_item_id).reduce((s, m) => s + (m.type === 'XK' ? 1 : -1) * Number(m.qty), 0)
       if (l.qty > got) return `Nhiều hơn số tổ đội đã nhận cho hạng mục này (${fmtQty(got)})`
@@ -92,53 +103,46 @@ export default function StockForm() {
     return null
   }
 
-  const save = async () => {
-    const h = await form.validateFields()
+  // v2.6: lưu + ghi sổ / để Nháp trong một lần (hàm voucher_save). Phiếu đã ghi sổ: DB tự bỏ ghi → lưu → ghi lại; lỗi thì giữ nguyên phiếu cũ.
+  const doSave = async () => {
+    let h: any
+    try { h = await form.validateFields() } catch { return }
     const valid = lines.filter((l) => l.item_id || l.qty)
-    valid.forEach((l, i) => { if (!l.item_id || !(l.qty > 0)) throw new Error(`Dòng ${i + 1}: cần chọn vật tư và số lượng > 0`) })
+    const bad = valid.findIndex((l) => !l.item_id || !(l.qty > 0))
+    if (bad >= 0) { message.error(`Dòng ${bad + 1}: cần chọn vật tư và số lượng > 0`); return }
     const header: any = { ...h, date: toISO(h.date), type, project_id: projectId, warehouse_id: wh }
     for (const k of ['po_id', 'central_no', 'crew_id', 'cancel_reason_id', 'reason']) if (header[k] === undefined) header[k] = null
-    let vid = v?.id
-    if (isNew) vid = (await q(sb.from('stock_vouchers').insert(header).select().single())).id
-    else await q(sb.from('stock_vouchers').update(header).eq('id', vid))
-    await q(sb.from('stock_lines').delete().eq('voucher_id', vid))
-    if (valid.length) await q(sb.from('stock_lines').insert(valid.map((l, i) => ({
-      voucher_id: vid, item_id: l.item_id, qty: l.qty, note: l.note || null, sort: i,
+    const rows = valid.map((l, i) => ({
+      item_id: l.item_id, qty: l.qty, note: l.note || null, sort: i,
       po_line_id: ['NK', 'TT'].includes(type) ? l.po_line_id ?? null : null,
       zone_id: ['XK', 'TL', 'NK', 'TT'].includes(type) ? l.zone_id ?? null : null,
       work_item_id: ['XK', 'TL', 'NK', 'TT'].includes(type) ? l.work_item_id ?? null : null,
-    }))))
-    setDirty(false)
-    return vid
+    }))
+    setBusy(true)
+    try {
+      const r = await rpc('voucher_save', { p_kind: 'stock', p_id: v?.id ?? null, p_header: header, p_lines: rows, p_post: postMode })
+      message.success(r.status === 'posted' ? 'Đã ghi sổ' : 'Đã lưu nháp')
+      if (isNew) nav('/stock/' + r.id, { replace: true })
+      else { em.stopEdit(); await load() }
+    } catch (e: any) { message.error(e.message) } finally { setBusy(false) }
   }
-  const onSave = async () => {
-    try { const vid = await save(); message.success('Đã lưu nháp'); if (isNew) nav('/stock/' + vid, { replace: true }); else await load() }
-    catch (e: any) { if (!e?.errorFields) message.error(e.message) }
-  }
-  // Các dòng làm tồn âm (v2.3 vẫn cho ghi sổ, chỉ cảnh báo)
-  const negLines = () => lines.filter((l) => (warn(l) || '').startsWith('Vượt tồn')).map((l) => `${itemLabel(l.item_id)}: xuất ${fmtQty(l.qty)}, tồn ${fmtQty(balance[l.item_id] ?? 0)}`)
-  const submit = () => {
-    const neg = negLines()
-    if (!neg.length) return saveAndSubmit()
+  // Các dòng làm tồn âm (vẫn cho ghi sổ, chỉ cảnh báo)
+  const negLines = () => lines.filter((l) => (warn(l) || '').startsWith('Vượt tồn')).map((l) => `${itemLabel(l.item_id)}: xuất ${fmtQty(l.qty)}, tồn ${fmtQty(avail(l.item_id))}`)
+  const onSave = () => {
+    const neg = postMode ? negLines() : []
+    if (!neg.length) return doSave()
     modal.confirm({
       title: 'Ghi sổ sẽ làm tồn kho bị âm', width: 560, okText: 'Vẫn ghi sổ', cancelText: 'Xem lại',
       content: <ul style={{ paddingLeft: 18, margin: 0 }}>{neg.map((x) => <li key={x}>{x}</li>)}</ul>,
-      onOk: saveAndSubmit,
+      onOk: doSave,
     })
-  }
-  const saveAndSubmit = async () => {
-    let vid: string
-    try { vid = await save() } catch (e: any) { if (!e?.errorFields) message.error(e.message); return }
-    try { const r = await rpc('stock_action', { p_id: vid, p_action: 'submit', p_reason: null }); message.success(r === 'pending' ? 'Đã gửi Chỉ huy trưởng duyệt' : 'Đã ghi sổ') }
-    catch (e: any) { message.error(e.message + ' (phiếu đã lưu nháp)') }
-    nav('/stock/' + vid, { replace: true })
   }
   // F8: xóa phiếu đang xem (Nháp / Đã ghi sổ / Đã hủy; người lập hoặc Quản trị; tháng chưa khóa sổ)
   const delOne = useBulkDelete('stock_vouchers', v ? [v] : [], () => nav('/stock?type=' + type), stockDeleteOptions(itemLabel))
   const canDelete = !!v?.id && ['draft', 'posted', 'cancelled'].includes(v.status) && (perm('stock', 'delete') || (v.status === 'draft' && v.created_by === session?.user.id))
   // F4: phiếu mới cùng loại, kế thừa trạng thái của phiếu đang xem (Nháp → Nháp, còn lại → Ghi sổ)
   const createNext = () => nav(`/stock/new?type=${type}&st=${(v ? v.status === 'draft' : !postMode) ? 'draft' : 'post'}`)
-  const addLine = () => setLines((ls) => [...ls, type === 'NK' ? blank() : blank(ls[ls.length - 1])])
+  const addLine = () => { setDirty(true); setLines((ls) => [...ls, type === 'NK' ? blank() : blank(ls[ls.length - 1])]) }
 
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0), 0)
   const dis = !editable
@@ -161,7 +165,7 @@ export default function StockForm() {
     type === 'NK' && { title: 'Vị trí · Hạng mục', render: (_: any, l: any) => l.zone_id && `${tree.path(l.zone_id)} · ${wiById(l.work_item_id)?.name ?? ''}` },
     { title: 'Ghi chú (số tấm, lô / màu vân)', render: (_: any, l: any) => <Input value={l.note} disabled={dis} onChange={(e) => setLine(l.key, { note: e.target.value })} style={{ minWidth: 140 }} /> },
     { title: '', render: (_: any, l: any) => { const w = warn(l); return w && <Tag color="gold">{w}</Tag> } },
-    { title: '', render: (_: any, l: any) => !dis && <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} /> },
+    { title: '', render: (_: any, l: any) => !dis && <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => { setDirty(true); setLines((ls) => ls.filter((x) => x.key !== l.key)) }} /> },
   ].filter(Boolean)
 
   if (!t) return <Alert type="error" message="Loại phiếu không hợp lệ" />
@@ -169,14 +173,12 @@ export default function StockForm() {
     <div className="panel">
       <PageHeader title={v?.no ? `${t.label} ${v.no}` : v ? `${t.label} (Nháp – chưa có số)` : t.label + ' mới'} sub={`${t.flow}${t.approval ? ' · cần Chỉ huy trưởng duyệt' : ''}`} extra={<>
         {v && <StatusTag status={v.status} />}
-        {v && <VoucherActions rpcName="stock_action" record={v} module={type === 'DK' ? '__admin' : 'stock'} needsApproval={t.approval} dirty={dirty}
-          onSave={editable ? save : undefined} onDone={load} printUrl={`/print/stock/${v.id}`} />}
+        {v && <VoucherActions rpcName="stock_action" record={v} module={type === 'DK' ? '__admin' : 'stock'} editing={em.editing} onDone={load} printUrl={`/print/stock/${v.id}`} />}
       </>} />
-      <VoucherFormKeys editable={editable} postMode={postMode} setPostMode={setPostMode} postLabel={t.approval ? 'Ghi sổ (gửi duyệt)' : 'Ghi sổ'}
-        onPost={submit} onDraft={onSave} onNew={(type === 'DK' ? isAdmin : perm('stock', 'edit')) && createNext}
-        onDelete={canDelete && (() => delOne.ask([v]))} deleteHint={canDelete ? 'Xóa phiếu này' : 'Cần quyền Xóa (người lập luôn xóa được phiếu Nháp của mình); phiếu Chờ duyệt phải Rút lại trước'} />
+      <VoucherFormKeys editing={editable} canEdit={canEdit} editHint={editHint} onEdit={startEdit} postMode={postMode} setPostMode={setPostMode}
+        onSave={onSave} busy={busy} onNew={canEditPerm && createNext}
+        onDelete={canDelete && (() => delOne.ask([v]))} deleteHint={canDelete ? 'Xóa phiếu này' : 'Cần quyền Xóa (người lập luôn xóa được phiếu Nháp của mình)'} />
       {v?.no_history?.length > 0 && <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 12 }}>Số cũ (trước khi đánh lại số): {v.no_history.join(', ')}</Typography.Text>}
-      {v?.reject_reason && v.status === 'draft' && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`Bị trả lại: ${v.reject_reason}`} />}
       {type === 'XH' && editable && <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Chỉ hủy hàng đang ở kho dự án. Hàng lỗi ở khu thi công: lập phiếu Trả lại kho dự án trước, rồi mới xuất hủy." />}
       <div className="voucher-form" onKeyDownCapture={enterToNext((box) => { if (!dis) { addLine(); focusLastRow(box) } })}>
       <Form form={form} layout="vertical" disabled={dis} onValuesChange={() => setDirty(true)}>
@@ -207,7 +209,7 @@ export default function StockForm() {
         summary={() => <Table.Summary.Row><Table.Summary.Cell index={0} colSpan={type === 'NK' ? 5 : 4}>Tổng số lượng</Table.Summary.Cell>
           <Table.Summary.Cell index={1} align="left">{fmtQty(total)}</Table.Summary.Cell></Table.Summary.Row>} />
       </div>
-      {!dis && <Typography.Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}><span className="kbd">Enter</span> sang ô tiếp theo · ở ô cuối thì thêm dòng · <span className="kbd">F3</span> ghi</Typography.Text>}
+      {!dis && <Typography.Text type="secondary" style={{ display: 'block', marginTop: 6, fontSize: 12 }}><span className="kbd">Enter</span> sang ô tiếp theo · ở ô cuối thì thêm dòng · <span className="kbd">F3</span> ghi · <span className="kbd">Esc</span> thoát</Typography.Text>}
       <AuditFooter r={v} />
     </div>
   )
