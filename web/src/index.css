@@ -24,13 +24,13 @@ body { background: #f5f6f8; font-family: -apple-system, 'Segoe UI', Roboto, Aria
 .brand { display: flex; align-items: center; gap: 10px; padding: 12px 14px 10px; }
 .brand img { width: 42px; height: 42px; object-fit: contain; flex: none; }
 .brand-name { font-weight: 700; font-size: 12px; line-height: 1.25; letter-spacing: .2px; }
-.brand-name .g { color: #2f6b3c; } .brand-name .r { color: #c62828; }
+.brand-name .g { color: #2a6d38; } .brand-name .r { color: #d02f25; }
 .brand-app { font-size: 12px; color: #5b665e; }
-.brand-bar { height: 3px; display: flex; } .brand-bar i { flex: 1; } .brand-bar i:first-child { background: #2f6b3c; } .brand-bar i:last-child { background: #c62828; }
+.brand-bar { height: 3px; display: flex; } .brand-bar i { flex: 1; } .brand-bar i:first-child { background: #2a6d38; } .brand-bar i:last-child { background: #d02f25; }
 .side { display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; }
 .side-menu { flex: 1; overflow-y: auto; }
 .app-version { margin: 8px 12px 12px; padding: 6px 10px; border: 1px solid #e3e8e4; border-radius: 6px; background: #f6f8f6; font-size: 12px; color: #5b665e; display: flex; justify-content: space-between; gap: 6px; }
-.app-version b { color: #2f6b3c; }
+.app-version b { color: #2a6d38; }
 .hotkey-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; margin-bottom: 10px; background: #fafbfa; border: 1px solid #e3e8e4; border-radius: 8px; }
 .kbd { display: inline-block; min-width: 18px; padding: 0 4px; margin-left: 2px; border: 1px solid #cfd8d2; border-bottom-width: 2px; border-radius: 4px; font-size: 11px; font-weight: 600; line-height: 16px; color: #4a554d; background: #fff; text-align: center; }
 .ant-btn-primary .kbd { background: rgba(255,255,255,.2); color: #fff; border-color: rgba(255,255,255,.5); }
