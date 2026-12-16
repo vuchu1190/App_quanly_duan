@@ -2,7 +2,8 @@
 // Danh mục: mã đã có thì báo và bỏ qua. Phiếu / PO: luôn lưu Nháp, kiểm tra xong mới ghi sổ.
 import { useApp, useLookups } from './context'
 import { sb, q, fetchAll } from './lib/supabase'
-import { toISO } from './lib/format'
+import { fmtDate, toISO } from './lib/format'
+import { cmp } from './lib/tree'
 import { CASH_SOURCES, STOCK_TYPES } from './lib/constants'
 import { date, errs, findBy, norm, num, txt } from './lib/importer'
 import type { Checked, ImportDef, Row } from './lib/importer'
@@ -18,6 +19,14 @@ export function useImports() {
   const zoneOf = (v: any) => lk.tree.find(txt(v))
   const wiOf = (z: any, v: any) => z && findBy(workItems.filter((w) => w.zone_id === z.id), v)
   const vtOf = (v: any) => findBy(items.filter((i) => i.kind === 'VT'), v)
+
+  // Cột vị trí ở mẫu PO, phiếu kho, phiếu thu chi: "Mã vị trí" (file cũ ghi "Mã phân khu" vẫn nhận)
+  const zCode = (r: Row) => txt(r['Mã vị trí'] ?? r['Mã phân khu']).replace(/\s*\.\s*/g, '.')
+  const ZONE_NOTE = 'Mã vị trí: ghi mã đầy đủ từ cấp 1, nối bằng dấu chấm, tối đa 8 cấp (T1 · T1.T05.KC · T1.T05.CH01.WC1). Mã chỉ có ở một chỗ thì ghi mã đơn cũng được. Mã hạng mục là mã gắn ở đúng vị trí đó. Tra và copy mã ở sheet "Mã vị trí – hạng mục".'
+  // Sheet tra mã: mọi hạng mục của dự án đang chọn, kèm mã vị trí đầy đủ (chỉ tạo khi bấm Tải file mẫu)
+  const zoneSheet = () => ({ name: 'Mã vị trí – hạng mục', rows: [['Mã vị trí', 'Đường dẫn', 'Số cấp', 'Mã hạng mục', 'Tên hạng mục', 'ĐVT'],
+    ...workItems.map((w) => ({ w, p: lk.tree.codePath(w.zone_id) })).filter((x) => x.p).sort((a, b) => cmp(a.p, b.p) || cmp(a.w.code, b.w.code))
+      .map(({ w, p }) => [p, lk.tree.path(w.zone_id), lk.tree.depth(w.zone_id) + 1, w.code, w.name, w.unit])] })
 
   // ---------- Vật tư, CCDC, tài sản ----------
   const items_: ImportDef = {
@@ -72,7 +81,7 @@ export function useImports() {
       'Vị trí, hạng mục đã có thì bỏ qua. Đơn vị để trống = m². Nhiều tầng giống nhau: nhập một tầng rồi dùng nút "Nhân bản" trên cây.'],
     check: async (rows) => {
       const dup = dupCheck()
-      const zc = (r: Row) => txt(r['Mã vị trí'] ?? r['Mã phân khu']).replace(/\s*\.\s*/g, '.')
+      const zc = zCode
       const zn = (r: Row) => txt(r['Tên vị trí'] ?? r['Tên phân khu'])
       const newName = new Map<string, string>()
       rows.forEach((r) => { const k = norm(zc(r)); if (k && zn(r) && !newName.has(k)) newName.set(k, zn(r)) })
@@ -112,22 +121,34 @@ export function useImports() {
   }
 
   // ---------- PO ----------
+  // Dòng ví dụ lấy mã thật của dự án đang chọn (hạng mục ở cấp nông nhất, giữa, sâu nhất) để tải mẫu về là nhập thử được ngay
+  const poSample = (): any[][] => {
+    const vt = items.filter((i) => i.kind === 'VT')
+    if (!workItems.length || !vt.length) return [['1', 'Gốc', '01/12/2026', 'Bóc KL bản vẽ rev 02', 'T1', 'SS', 'DA-GRA-30', 320, '05/12/2026', ''],
+      ['1', '', '', '', 'T1.T05.KC', 'SHL', 'DA-GRA-30', 182.4, '05/12/2026', ''], ['2', 'Bổ sung', '08/12/2026', 'Bổ sung', 'T1.T05.CH01.WC1', 'SWC', 'DA-MAR-18', 4.8, '15/12/2026', '']]
+    const ws = [...workItems].filter((w) => lk.tree.codePath(w.zone_id)).sort((a, b) => lk.tree.depth(a.zone_id) - lk.tree.depth(b.zone_id))
+    const picks = [...new Set([ws[0], ws[Math.floor(ws.length / 2)], ws[ws.length - 1]])].filter(Boolean)
+    const today = fmtDate(new Date()), need = fmtDate(new Date(Date.now() + 7 * 864e5))
+    return picks.map((w, i) => ['1', i ? '' : 'Gốc', i ? '' : today, i ? '' : 'Thử nhập PO từ Excel', lk.tree.codePath(w.zone_id), w.code, vt[i % vt.length].code, 10, need,
+      `Ví dụ ${lk.tree.depth(w.zone_id) + 1} cấp`])
+  }
   const poTypes: Record<string, string> = { goc: 'GOC', 'bo sung': 'BO_SUNG', 'phat sinh': 'PHAT_SINH' }
   const pos_: ImportDef = {
     title: `Nhập PO từ Excel – dự án ${project?.code ?? ''}`, file: 'mau-nhap-po.xlsx',
-    headers: ['Số PO tạm*', 'Loại PO', 'Ngày', 'Căn cứ*', 'Mã phân khu*', 'Mã hạng mục*', 'Mã vật tư*', 'Khối lượng*', 'Ngày cần', 'Ghi chú'],
-    sample: [['1', 'Gốc', '01/12/2026', 'Bóc KL bản vẽ rev 02', 'PK1', 'LAT-NEN', 'DA-GRA-30', 1200, '05/12/2026', ''], ['1', '', '', '', 'PK2', 'LAT-NEN', 'DA-GRA-20', 900, '06/12/2026', ''], ['2', 'Bổ sung', '08/12/2026', 'Bổ sung bậc cấp', 'PK2', 'BAC-CAP', 'DA-MAR-18', 120, '15/12/2026', '']],
-    notes: ['Các dòng cùng "Số PO tạm" gộp thành một PO. Loại PO, Ngày, Căn cứ lấy ở dòng đầu của PO đó.', 'Loại PO: Gốc / Bổ sung / Phát sinh (trống = Gốc). Ngày dạng dd/mm/yyyy (trống = hôm nay).', 'PO được lưu Nháp. QS mở ra kiểm tra rồi bấm Gửi (hoặc "Gửi các PO nháp" trên danh sách).', 'Mã phân khu: ghi mã vị trí đầy đủ theo cây, ví dụ T1.T05.CH01.WC1 (mã không trùng ở đâu khác thì ghi mã đơn cũng được). Mã hạng mục là mã gắn ở đúng vị trí đó.'],
+    headers: ['Số PO tạm*', 'Loại PO', 'Ngày', 'Căn cứ*', 'Mã vị trí*', 'Mã hạng mục*', 'Mã vật tư*', 'Khối lượng*', 'Ngày cần', 'Ghi chú'],
+    sample: poSample(), sheets: () => [zoneSheet()],
+    notes: ['Các dòng cùng "Số PO tạm" gộp thành một PO. Loại PO, Ngày, Căn cứ lấy ở dòng đầu của PO đó.', 'Loại PO: Gốc / Bổ sung / Phát sinh (trống = Gốc). Ngày dạng dd/mm/yyyy (trống = hôm nay).', 'PO được lưu Nháp. QS mở ra kiểm tra rồi bấm Gửi (hoặc "Gửi các PO nháp" trên danh sách).', ZONE_NOTE,
+      'Dòng ví dụ lấy mã thật của dự án đang chọn: giữ nguyên rồi Nhập là tạo thử được một PO nháp (xóa đi nếu không cần).'],
     check: async (rows) => {
       const head = new Map<string, Row>(); rows.forEach((r) => { const k = txt(r['Số PO tạm']); if (k && !head.has(k)) head.set(k, r) })
       return rows.map((r) => {
         const g = txt(r['Số PO tạm']), h = head.get(g) || r
-        const z = zoneOf(r['Mã phân khu']), w = wiOf(z, r['Mã hạng mục']), it = vtOf(r['Mã vật tư']), kl = num(r['Khối lượng'])
+        const z = zoneOf(zCode(r)), w = wiOf(z, r['Mã hạng mục']), it = vtOf(r['Mã vật tư']), kl = num(r['Khối lượng'])
         const t = txt(h['Loại PO']) ? pick(poTypes, h['Loại PO']) : 'GOC', d = txt(h['Ngày']) ? date(h['Ngày']) : null, nd = txt(r['Ngày cần']) ? date(r['Ngày cần']) : null
         const basis = rows.filter((x) => txt(x['Số PO tạm']) === g).map((x) => txt(x['Căn cứ'])).find(Boolean)
-        return { n: r.__n, group: g ? 'PO ' + g : undefined, label: `${txt(r['Mã phân khu'])} · ${txt(r['Mã hạng mục'])} · ${txt(r['Mã vật tư'])} × ${txt(r['Khối lượng'])}`,
+        return { n: r.__n, group: g ? 'PO ' + g : undefined, label: `${zCode(r)} · ${txt(r['Mã hạng mục'])} · ${txt(r['Mã vật tư'])} × ${txt(r['Khối lượng'])}`,
           err: errs(!g && 'Thiếu Số PO tạm', !t && 'Loại PO phải là Gốc / Bổ sung / Phát sinh', txt(h['Ngày']) && !d && 'Ngày sai (dd/mm/yyyy)', !basis && 'PO thiếu Căn cứ',
-            !z && `Chưa có vị trí "${txt(r['Mã phân khu'])}" (ghi mã đầy đủ, ví dụ T1.T05.CH01)`, z && !w && `Chưa có hạng mục "${txt(r['Mã hạng mục'])}"`, !it && `Chưa có vật tư "${txt(r['Mã vật tư'])}"`,
+            !z && `Chưa có vị trí "${zCode(r)}" (ghi mã đầy đủ, ví dụ T1.T05.CH01)`, z && !w && `Chưa có hạng mục "${txt(r['Mã hạng mục'])}"`, !it && `Chưa có vật tư "${txt(r['Mã vật tư'])}"`,
             (kl === null || kl <= 0) && 'Khối lượng phải là số > 0', txt(r['Ngày cần']) && !nd && 'Ngày cần sai (dd/mm/yyyy)'),
           data: { g, po_type: t, date: d ? toISO(d) : toISO(new Date()), basis, line: { zone_id: z?.id, work_item_id: w?.id, item_id: it?.id, qty: kl, need_date: nd ? toISO(nd) : null, note: txt(r['Ghi chú']) || null } } }
       })
@@ -150,19 +171,19 @@ export function useImports() {
   Object.entries(STOCK_TYPES).forEach(([k, t]) => { stockTypeMap[norm(k)] = k; stockTypeMap[norm(t.label)] = k; stockTypeMap[norm(t.short)] = k })
   Object.assign(stockTypeMap, { 'nhap kho': 'NK', 'xuat thi cong': 'XK', 'tra lai': 'TL', 'tra lai kho du an': 'TL', 'tra kho tong': 'TT', 'xuat huy': 'XH', 'huy': 'XH', 'ton dau ky': 'DK' })
   const stock_: ImportDef = {
-    title: `Nhập phiếu kho từ Excel – dự án ${project?.code ?? ''}`, file: 'mau-nhap-phieu-kho.xlsx',
-    headers: ['Số phiếu tạm*', 'Loại phiếu*', 'Ngày*', 'Số PO', 'Số phiếu kho tổng', 'Mã tổ đội', 'Mã lý do hủy', 'Lý do trả kho tổng', 'Người giao', 'Người nhận', 'Diễn giải', 'Mã phân khu', 'Mã hạng mục', 'Mã vật tư*', 'Số lượng*', 'Ghi chú'],
+    title: `Nhập phiếu kho từ Excel – dự án ${project?.code ?? ''}`, file: 'mau-nhap-phieu-kho.xlsx', sheets: () => [zoneSheet()],
+    headers: ['Số phiếu tạm*', 'Loại phiếu*', 'Ngày*', 'Số PO', 'Số phiếu kho tổng', 'Mã tổ đội', 'Mã lý do hủy', 'Lý do trả kho tổng', 'Người giao', 'Người nhận', 'Diễn giải', 'Mã vị trí', 'Mã hạng mục', 'Mã vật tư*', 'Số lượng*', 'Ghi chú'],
     sample: [
       ['1', 'NK', '02/12/2026', 'PO-CT4-2026-0001', 'PX-001', '', '', '', '', '', '', '', '', 'DA-GRA-30', 700, ''],
-      ['2', 'XK', '03/12/2026', '', '', 'TD-HUNG', '', '', '', '', '', 'PK1', 'LAT-NEN', 'DA-GRA-30', 400, ''],
-      ['3', 'TL', '05/12/2026', '', '', 'TD-HUNG', '', '', '', '', 'Hàng lỗi', 'PK1', 'LAT-NEN', 'DA-GRA-30', 15, '10 tấm nứt'],
+      ['2', 'XK', '03/12/2026', '', '', 'TD-HUNG', '', '', '', '', '', 'T1.T05.KC', 'SHL', 'DA-GRA-30', 400, ''],
+      ['3', 'TL', '05/12/2026', '', '', 'TD-HUNG', '', '', '', '', 'Hàng lỗi', 'T1.T05.KC', 'SHL', 'DA-GRA-30', 15, '10 tấm nứt'],
       ['4', 'XH', '06/12/2026', '', '', '', 'VO-CAT', '', '', '', '', '', '', 'DA-GRA-30', 15, ''],
-      ['5', 'TT', '08/12/2026', 'PO-CT4-2026-0001', '', '', '', 'Sai màu vân', '', '', '', 'PK2', 'LAT-NEN', 'DA-GRA-20', 30, ''],
+      ['5', 'TT', '08/12/2026', 'PO-CT4-2026-0001', '', '', '', 'Sai màu vân', '', '', '', 'T1.T05.CH01.WC1', 'SWC', 'DA-GRA-20', 30, ''],
     ],
     notes: ['Các dòng cùng "Số phiếu tạm" gộp thành một phiếu; thông tin chung (loại, ngày, PO, tổ đội, lý do...) lấy ở dòng đầu của phiếu.',
       'Loại phiếu: NK (nhập kho dự án), XK (xuất thi công), TL (thi công trả lại kho dự án), TT (trả kho tổng), XH (xuất hủy), DK (tồn đầu kỳ, chỉ Quản trị).',
-      'NK, TT: Số PO không bắt buộc (để trống = hàng Ngoài PO). Có ghi PO thì PO phải đã gửi; PO có nhiều dòng cùng vật tư thì ghi thêm Mã phân khu + Mã hạng mục để biết trừ dòng nào.',
-      'XK, TL: bắt buộc Mã tổ đội, Mã phân khu, Mã hạng mục. XH: bắt buộc Mã lý do hủy (VO-VC, VO-CAT, SAI-MAU, THIEU-KK, KHAC). TT: bắt buộc Lý do trả kho tổng.',
+      'NK, TT: Số PO không bắt buộc (để trống = hàng Ngoài PO). Có ghi PO thì PO phải đã gửi; PO có nhiều dòng cùng vật tư thì ghi thêm Mã vị trí + Mã hạng mục để biết trừ dòng nào.',
+      'XK, TL: bắt buộc Mã tổ đội, Mã vị trí, Mã hạng mục. XH: bắt buộc Mã lý do hủy (VO-VC, VO-CAT, SAI-MAU, THIEU-KK, KHAC). TT: bắt buộc Lý do trả kho tổng.',
       'Mọi phiếu được lưu Nháp. Ảnh đính kèm sau. Kiểm tra xong bấm "Ghi sổ các phiếu nháp" trên danh sách; phiếu làm tồn kho âm vẫn ghi sổ được (xem cảnh báo trước khi ghi).'],
     check: async (rows) => {
       const pos = projectId ? await fetchAll(() => sb.from('pos').select('id, no, status, po_lines(id, item_id, zone_id, work_item_id)').eq('project_id', projectId)) : []
@@ -173,12 +194,12 @@ export function useImports() {
         const po = txt(h['Số PO']) ? pos.find((p: any) => norm(p.no) === norm(h['Số PO'])) : null
         const crew = findBy(crews, h['Mã tổ đội']), reason = findBy(reasons, h['Mã lý do hủy'])
         const it = vtOf(r['Mã vật tư']), qty = num(r['Số lượng'])
-        const z = txt(r['Mã phân khu']) ? zoneOf(r['Mã phân khu']) : null, w = z ? wiOf(z, r['Mã hạng mục']) : null
+        const z = zCode(r) ? zoneOf(zCode(r)) : null, w = z ? wiOf(z, r['Mã hạng mục']) : null
         let pol: any = null, polErr: string | undefined
         if ((type === 'NK' || type === 'TT') && po && it) {
           const c = po.po_lines.filter((l: any) => l.item_id === it.id && (!z || l.zone_id === z.id) && (!w || l.work_item_id === w.id))
           if (c.length === 1) pol = c[0]
-          else polErr = c.length ? 'PO có nhiều dòng vật tư này: ghi thêm Mã phân khu + Mã hạng mục' : 'Vật tư này không có trong PO'
+          else polErr = c.length ? 'PO có nhiều dòng vật tư này: ghi thêm Mã vị trí + Mã hạng mục' : 'Vật tư này không có trong PO'
         }
         const needZone = type === 'XK' || type === 'TL'
         return { n: r.__n, group: g ? 'Phiếu ' + g : undefined, label: `${type ?? txt(h['Loại phiếu'])} · ${txt(r['Mã vật tư'])} × ${txt(r['Số lượng'])}${z ? ' · ' + z.code + (w ? '/' + w.code : '') : ''}`,
@@ -188,7 +209,7 @@ export function useImports() {
             type === 'NK' && po && !['sent', 'supplying', 'done'].includes(po.status) && 'PO chưa gửi (đang Nháp) hoặc đã đóng',
             needZone && !crew && 'Phải ghi Mã tổ đội đúng', type === 'XH' && !reason && 'Phải ghi Mã lý do hủy đúng', type === 'TT' && !txt(h['Lý do trả kho tổng']) && 'Phải ghi Lý do trả kho tổng',
             !it && `Chưa có vật tư "${txt(r['Mã vật tư'])}"`, (qty === null || qty <= 0) && 'Số lượng phải là số > 0',
-            txt(r['Mã phân khu']) && !z && `Chưa có vị trí "${txt(r['Mã phân khu'])}" (ghi mã đầy đủ, ví dụ T1.T05.CH01)`, z && txt(r['Mã hạng mục']) && !w && `Chưa có hạng mục "${txt(r['Mã hạng mục'])}"`,
+            zCode(r) && !z && `Chưa có vị trí "${zCode(r)}" (ghi mã đầy đủ, ví dụ T1.T05.CH01)`, z && txt(r['Mã hạng mục']) && !w && `Chưa có hạng mục "${txt(r['Mã hạng mục'])}"`,
             needZone && (!z || !w) && 'Xuất thi công / trả lại phải có phân khu + hạng mục', polErr),
           data: { g, head: { type, date: d ? toISO(d) : null, po_id: po?.id ?? null, central_no: txt(h['Số phiếu kho tổng']) || null, crew_id: needZone ? crew?.id : null,
             cancel_reason_id: type === 'XH' ? reason?.id : null, reason: type === 'TT' ? txt(h['Lý do trả kho tổng']) : null, deliverer: txt(h['Người giao']) || null,
@@ -247,19 +268,19 @@ export function useImports() {
 
   // ---------- Quỹ ----------
   const cash_: ImportDef = {
-    title: `Nhập phiếu thu, chi từ Excel – dự án ${project?.code ?? ''}`, file: 'mau-nhap-phieu-thu-chi.xlsx',
-    headers: ['Loại phiếu*', 'Ngày*', 'Người nộp / nhận*', 'Nguồn thu (phiếu thu)', 'Mã danh mục chi (phiếu chi)', 'Lý do*', 'Số tiền*', 'Mã phân khu', 'Mã hạng mục'],
+    title: `Nhập phiếu thu, chi từ Excel – dự án ${project?.code ?? ''}`, file: 'mau-nhap-phieu-thu-chi.xlsx', sheets: () => [zoneSheet()],
+    headers: ['Loại phiếu*', 'Ngày*', 'Người nộp / nhận*', 'Nguồn thu (phiếu thu)', 'Mã danh mục chi (phiếu chi)', 'Lý do*', 'Số tiền*', 'Mã vị trí', 'Mã hạng mục'],
     sample: [['Thu', '01/12/2026', 'BCH CT4', 'Tồn quỹ đầu kỳ', '', 'Tồn quỹ mang sang', 10000000, '', ''], ['Chi', '03/12/2026', 'Nhà sách', '', 'CPC-VPP', 'Mua sổ, bút', 850000, '', '']],
     notes: ['Mỗi dòng là một phiếu. Loại phiếu: Thu / Chi.', `Nguồn thu: ${CASH_SOURCES.join(' / ')}.`, `Mã danh mục chi: ${expenseCats.filter((c) => c.parent_id).map((c) => c.code + ' (' + c.name + ')').join(', ')}.`,
-      'Phiếu được lưu Nháp, ảnh chứng từ đính sau. Kiểm tra rồi bấm "Ghi sổ các phiếu nháp"; phiếu chi vượt hạn mức chuyển sang chờ Chỉ huy trưởng duyệt.', 'Mã phân khu: ghi mã vị trí đầy đủ theo cây, ví dụ T1.T05.CH01.WC1 (mã không trùng ở đâu khác thì ghi mã đơn cũng được). Mã hạng mục là mã gắn ở đúng vị trí đó.'],
+      'Phiếu được lưu Nháp, ảnh chứng từ đính sau. Kiểm tra rồi bấm "Ghi sổ các phiếu nháp"; phiếu chi vượt hạn mức chuyển sang chờ Chỉ huy trưởng duyệt.', ZONE_NOTE],
     check: async (rows) => rows.map((r) => {
       const type = pick({ thu: 'PT', pt: 'PT', 'phieu thu': 'PT', chi: 'PC', pc: 'PC', 'phieu chi': 'PC' }, r['Loại phiếu']), d = date(r['Ngày']), amt = num(r['Số tiền'])
       const src = CASH_SOURCES.find((s) => norm(s) === norm(r['Nguồn thu (phiếu thu)'])), cat = findBy(expenseCats, r['Mã danh mục chi (phiếu chi)'])
-      const z = txt(r['Mã phân khu']) ? zoneOf(r['Mã phân khu']) : null, w = z && txt(r['Mã hạng mục']) ? wiOf(z, r['Mã hạng mục']) : null
+      const z = zCode(r) ? zoneOf(zCode(r)) : null, w = z && txt(r['Mã hạng mục']) ? wiOf(z, r['Mã hạng mục']) : null
       return { n: r.__n, label: `${type === 'PT' ? 'Thu' : type === 'PC' ? 'Chi' : txt(r['Loại phiếu'])} · ${txt(r['Lý do'])} · ${txt(r['Số tiền'])}`,
         err: errs(!type && 'Loại phiếu phải là Thu / Chi', !d && 'Ngày sai hoặc trống (dd/mm/yyyy)', !txt(r['Người nộp / nhận']) && 'Thiếu người nộp / nhận', !txt(r['Lý do']) && 'Thiếu lý do',
           (amt === null || amt <= 0) && 'Số tiền phải là số > 0', type === 'PT' && !src && 'Nguồn thu không đúng danh sách', type === 'PC' && !cat && 'Mã danh mục chi không đúng',
-          txt(r['Mã phân khu']) && !z && `Chưa có vị trí "${txt(r['Mã phân khu'])}" (ghi mã đầy đủ, ví dụ T1.T05.CH01)`, z && txt(r['Mã hạng mục']) && !w && `Chưa có hạng mục "${txt(r['Mã hạng mục'])}"`),
+          zCode(r) && !z && `Chưa có vị trí "${zCode(r)}" (ghi mã đầy đủ, ví dụ T1.T05.CH01)`, z && txt(r['Mã hạng mục']) && !w && `Chưa có hạng mục "${txt(r['Mã hạng mục'])}"`),
         data: { type, date: d ? toISO(d) : null, person: txt(r['Người nộp / nhận']), source: type === 'PT' ? src : null, expense_category_id: type === 'PC' ? cat?.id : null,
           reason: txt(r['Lý do']), amount: amt, zone_id: z?.id ?? null, work_item_id: w?.id ?? null } }
     }),

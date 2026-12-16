@@ -14,6 +14,7 @@ export type ImportDef = {
   headers: string[]            // tiêu đề cột, cột bắt buộc có dấu *
   sample: any[][]              // dòng ví dụ trong file mẫu
   notes: string[]              // giải thích, in ở sheet "Hướng dẫn"
+  sheets?: () => { name: string; rows: any[][] }[]   // sheet tra cứu thêm, tạo lúc tải mẫu (ví dụ mã vị trí – hạng mục của dự án)
   check: (rows: Row[]) => Promise<Checked[]>
   commit: (ok: Checked[]) => Promise<string>
 }
@@ -40,6 +41,11 @@ export function downloadTemplate(def: ImportDef) {
   const ws = XLSX.utils.aoa_to_sheet([def.headers, ...def.sample])
   ws['!cols'] = def.headers.map((h) => ({ wch: Math.max(12, h.length + 2) }))
   XLSX.utils.book_append_sheet(wb, ws, 'Nhập liệu')
+  def.sheets?.().forEach((x) => {
+    const s = XLSX.utils.aoa_to_sheet(x.rows)
+    s['!cols'] = (x.rows[0] || []).map((_, j) => ({ wch: Math.min(60, Math.max(10, ...x.rows.map((r) => String(r[j] ?? '').length + 2))) }))
+    XLSX.utils.book_append_sheet(wb, s, x.name)
+  })
   const g = XLSX.utils.aoa_to_sheet([['Hướng dẫn'], ['Cột có dấu * là bắt buộc. Giữ nguyên dòng tiêu đề, xóa các dòng ví dụ rồi điền dữ liệu.'], ...def.notes.map((x) => [x])])
   g['!cols'] = [{ wch: 120 }]
   XLSX.utils.book_append_sheet(wb, g, 'Hướng dẫn')
