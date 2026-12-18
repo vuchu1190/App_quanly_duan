@@ -10,6 +10,7 @@ import { fmtMoney, fmtQty, numFormatter, numParser, toISO } from '../../lib/form
 import { rpc, sb, q } from '../../lib/supabase'
 import { VoucherFormKeys, enterToNext, focusLastRow, useEditMode } from '../../hotkeys'
 import { useBulkDelete } from '../../importui'
+import { assetDeleteOptions, holderOptions } from '../../lib/asset'
 
 let tmp = 0
 const blank = (isNew = false) => ({ key: 'n' + ++tmp, asset_id: undefined as string | undefined, qty: undefined as number | undefined, mode: isNew ? 'new' : 'card', new_item_id: undefined, new_code: '', new_serial: '', new_qty: 1, new_value: undefined, condition: undefined, note: '' })
@@ -20,7 +21,7 @@ export default function AssetVoucherForm() {
   const { id } = useParams()
   const [sp] = useSearchParams()
   const isNew = id === 'new'
-  const { projectId, perm, allProjects, session, isAdmin, year } = useApp()
+  const { projectId, perm, allProjects, session, year } = useApp()
   const { crews, profiles, unitName } = useLookups()
   const { message } = AntApp.useApp()
   const nav = useNavigate()
@@ -89,8 +90,9 @@ export default function AssetVoucherForm() {
     } catch (e: any) { message.error(e.message) } finally { setBusy(false) }
   }
   const posted = v?.status === 'posted'
-  const delOne = useBulkDelete('asset_vouchers', v ? [v] : [], () => nav('/assets/vouchers'), { everyone: true })
-  const canDelete = !!v?.id && (v.status === 'draft' ? (v.created_by === session?.user.id || perm('asset', 'delete')) : v.status === 'cancelled' && isAdmin)
+  // F8 xóa (v3.1 giống phiếu kho): có quyền Xóa → phiếu Nháp, Đã ghi sổ (thẻ trả về như trước phiếu), Đã hủy; người lập → phiếu Nháp của mình
+  const delOne = useBulkDelete('asset_vouchers', v ? [v] : [], () => nav('/assets/vouchers'), assetDeleteOptions)
+  const canDelete = !!v?.id && (perm('asset', 'delete') || (v.status === 'draft' && v.created_by === session?.user.id))
   const createNext = () => nav(`/assets/vouchers/new?type=${type}&st=${(v ? v.status === 'draft' : !postMode) ? 'draft' : 'post'}`)
   const addLine = () => { em.setDirty(); setLines((ls) => [...ls, blank(type === 'NHAN')]) }
 
@@ -126,7 +128,7 @@ export default function AssetVoucherForm() {
       </>} />
       <VoucherFormKeys editing={editable} canEdit={canEdit} editHint={editHint} onEdit={startEdit} postMode={postMode} setPostMode={setPostMode}
         onSave={onSave} busy={busy} onNew={canEditPerm && createNext}
-        onDelete={canDelete && (() => delOne.ask([v]))} deleteHint={canDelete ? 'Xóa phiếu này' : 'Chỉ xóa được phiếu Nháp (người lập hoặc có quyền Xóa)'} />
+        onDelete={canDelete && (() => delOne.ask([v]))} deleteHint={canDelete ? 'Xóa phiếu này' : 'Cần quyền Xóa ở CCDC & Tài sản (người lập chỉ xóa được phiếu Nháp của mình)'} />
       {type === 'DIEU_CHUYEN' && <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Chuyển sang dự án khác: thẻ ở trạng thái Trên đường cho đến khi dự án nhận lập phiếu Nhận về." />}
       <div className="voucher-form" onKeyDownCapture={enterToNext((box) => { if (!dis) { addLine(); focusLastRow(box) } })}>
       <Form form={form} layout="vertical" disabled={dis} onValuesChange={em.setDirty}>
@@ -136,7 +138,7 @@ export default function AssetVoucherForm() {
           {type === 'GIAO' && <Col xs={24} md={8}><Form.Item name="holder" label="Người nhận" rules={[{ required: true, whitespace: true, message: 'Chọn hoặc gõ tên người nhận' }]}
             extra="Chọn nhân sự trong danh sách, hoặc gõ tên + SĐT người ngoài (tổ đội thuê ngoài)">
             <AutoComplete filterOption placeholder="Gõ tên để tìm"
-              options={[...profiles.filter((p) => p.active && p.full_name).map((p) => ({ value: p.full_name })), ...crews.filter((c) => c.active).map((c) => ({ value: c.name }))]} /></Form.Item></Col>}
+              options={holderOptions(profiles, crews)} /></Form.Item></Col>}
           {type === 'GIAO' && <Col xs={24} md={6}><Form.Item name="handed_at" label="Ngày giờ bàn giao" rules={[{ required: true, message: 'Chọn ngày giờ bàn giao' }]}>
             <DatePicker showTime={{ format: 'HH:mm' }} format="DD/MM/YYYY HH:mm" style={{ width: '100%' }} disabledDate={outsideYear(v ? dayjs(v.date).year() : year)} /></Form.Item></Col>}
           {type === 'DIEU_CHUYEN' && <Col xs={24} md={8}><Form.Item name="to_project_id" label="Nơi đến *" rules={[{ required: true }]}>

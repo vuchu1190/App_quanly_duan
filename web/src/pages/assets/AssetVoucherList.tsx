@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { App as AntApp, Button, DatePicker, Select, Typography } from 'antd'
+import { App as AntApp, AutoComplete, Button, DatePicker, Input, Select, Typography } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { useApp, useLookups, useYearRange } from '../../context'
+import { outsideYear, useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable } from '../../components'
-import { BulkSubmit, useBulkDelete } from '../../importui'
+import { BulkEditModal, BulkSubmit, useBulkDelete } from '../../importui'
 import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../../hotkeys'
 import { ASSET_TYPES, STATUS } from '../../lib/constants'
 import { fmtDate, fmtDateTime, toISO } from '../../lib/format'
 import { sb, q } from '../../lib/supabase'
+import { assetDeleteOptions, assetLinesForSave, holderOptions } from '../../lib/asset'
 
 export default function AssetVoucherList() {
-  const { projectId, perm, allProjects } = useApp()
-  const { userName } = useLookups()
+  const { projectId, perm, allProjects, year } = useApp()
+  const { userName, profiles, crews } = useLookups()
   const { message } = AntApp.useApp()
   const nav = useNavigate()
   const [rows, setRows] = useState<any[]>([])
@@ -24,6 +25,7 @@ export default function AssetVoucherList() {
   const [tick, setTick] = useState(0)
   const [sel, setSel] = useState<any>(null)
   const [showFilter, setShowFilter] = useState(false)
+  const [editRows, setEditRows] = useState<any[] | null>(null)
 
   useEffect(() => {
     if (!projectId) return
@@ -39,7 +41,15 @@ export default function AssetVoucherList() {
     ref: r.type === 'NHAN' ? r.source : r.type === 'GIAO' ? r.holder : r.type === 'DIEU_CHUYEN' ? (r.to_project_id ? pname(r.to_project_id) : 'Tổng kho') : r.responsible,
   })), [rows, type, status])
 
-  const bulk = useBulkDelete('asset_vouchers', data, () => { setSel(null); setTick((x) => x + 1) }, { everyone: true })
+  // v3.1: tích chọn được mọi phiếu (Nháp, Đã ghi sổ, Đã hủy) – F2 sửa nhiều, F8 xóa nhiều
+  const bulk = useBulkDelete('asset_vouchers', data, () => { setSel(null); setTick((x) => x + 1) }, assetDeleteOptions)
+  const ticked = data.filter((r) => bulk.keys.includes(r.id))
+  // Sửa nhiều: chỉ phiếu bàn giao (GIAO) chưa hủy; phiếu loại cũ mở từng phiếu
+  const openBulkEdit = () => {
+    const ok = ticked.filter((r) => r.status !== 'cancelled' && r.type === 'GIAO')
+    if (ok.length < ticked.length) message.info(`Bỏ qua ${ticked.length - ok.length} phiếu Đã hủy / phiếu loại cũ (không sửa hàng loạt được)`)
+    if (ok.length) setEditRows(ok)
+  }
   const open = (r: any) => nav('/assets/vouchers/' + r.id)
   useRowKeys(data, sel?.id, { select: setSel, open, toggle: bulk.toggle })
   if (!projectId) return <NoProject />
@@ -53,11 +63,12 @@ export default function AssetVoucherList() {
       </>} />
       <HotkeyBar actions={[
         { k: 'F1', run: sel && (() => open(sel)) },
-        { k: 'F2', run: sel && (() => nav(editUrl('/assets/vouchers/' + sel.id))), hint: 'Mở thẳng phiếu đang chọn ở chế độ Sửa' },
+        ticked.length ? { k: 'F2', run: perm('asset', 'edit') && openBulkEdit, label: `Sửa (${ticked.length})`, hint: 'Sửa hàng loạt các phiếu đã tích: Người nhận, Ngày giờ bàn giao, Diễn giải' }
+          : { k: 'F2', run: sel && (() => nav(editUrl('/assets/vouchers/' + sel.id))), hint: 'Mở thẳng phiếu đang chọn ở chế độ Sửa (tích nhiều phiếu: sửa hàng loạt)' },
         { k: 'F3', disabled: true, hint: 'Dùng trong form phiếu' },
         { k: 'F4', run: perm('asset', 'edit') && (() => nav(`/assets/vouchers/new?type=GIAO&st=${sel?.status === 'draft' ? 'draft' : 'post'}`)), primary: true, hint: 'Phiếu bàn giao mới' },
         { k: 'F5', run: () => setShowFilter((x) => !x) },
-        { k: 'F8', run: (bulk.keys.length || sel) && (() => bulk.ask(bulk.keys.length ? undefined : [sel])), danger: true, label: bulk.keys.length ? `Xóa (${bulk.keys.length})` : undefined, hint: 'Xóa phiếu Nháp (Quản trị: thêm phiếu Đã hủy)' },
+        { k: 'F8', run: (bulk.keys.length || sel) && (() => bulk.ask(bulk.keys.length ? undefined : [sel])), danger: true, label: bulk.keys.length ? `Xóa (${bulk.keys.length})` : undefined, hint: 'Xóa các phiếu đã tích (chưa tích: phiếu đang chọn). Phiếu Đã ghi sổ cần quyền Xóa ở CCDC & Tài sản, thẻ trả về như trước phiếu' },
       ]} />
       {showFilter ? <div className="filters">
         <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} disabledDate={outYear} allowClear={false} />
@@ -78,6 +89,12 @@ export default function AssetVoucherList() {
           { title: 'Người lập', dataIndex: 'created_by', sortValue: (r: any) => userName(r.created_by), render: userName },
         ]} />
       <RowKeyHint />
+      {editRows && <BulkEditModal kind="asset" rows={editRows} linesOf={assetLinesForSave} onClose={(done) => { setEditRows(null); if (done) { bulk.clear(); setTick((x) => x + 1) } }} fields={[
+        { key: 'holder', label: 'Người nhận', input: <AutoComplete filterOption placeholder="Gõ tên để tìm" options={holderOptions(profiles, crews)} /> },
+        { key: 'handed_at', label: 'Ngày giờ bàn giao', toHeader: (v) => ({ handed_at: dayjs(v).toISOString(), date: toISO(v) }),
+          input: <DatePicker showTime={{ format: 'HH:mm' }} format="DD/MM/YYYY HH:mm" style={{ width: '100%' }} disabledDate={outsideYear(year)} /> },
+        { key: 'description', label: 'Diễn giải', input: <Input /> },
+      ]} />}
     </div>
   )
 }

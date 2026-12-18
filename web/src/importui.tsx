@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { Alert, App as AntApp, Button, Modal, Space, Table, Tag, Upload } from 'antd'
+import { cloneElement, isValidElement, useState } from 'react'
+import type { ReactNode } from 'react'
+import { Alert, App as AntApp, Button, Checkbox, Form, Modal, Space, Table, Tag, Upload } from 'antd'
 import { CloudUploadOutlined, DeleteOutlined, DownloadOutlined, SendOutlined } from '@ant-design/icons'
 import { downloadTemplate, readRows } from './lib/importer'
 import type { Checked, ImportDef } from './lib/importer'
@@ -90,7 +91,7 @@ function ImportModal({ def, onClose }: { def: ImportDef; onClose: (done?: boolea
 const DELETABLE = ['draft', 'cancelled']
 export function useBulkDelete(table: string, rows: any[], onDone: () => void,
   opt: { statuses?: string[] | 'all' | ((r: any) => boolean); everyone?: boolean; warn?: (picked: any[]) => Promise<string[]>
-    noun?: string; name?: (r: any) => string; note?: string } = {}) {
+    noun?: string; name?: (r: any) => string; note?: string; warnTitle?: string; postedNote?: string } = {}) {
   const { isAdmin } = useApp()
   const { modal } = AntApp.useApp()
   const [keys, setKeys] = useState<any[]>([])
@@ -127,14 +128,14 @@ export function useBulkDelete(table: string, rows: any[], onDone: () => void,
       title: `Xóa ${list.length} ${noun}?`, width: 560, okText: 'Xóa', okButtonProps: { danger: true }, cancelText: 'Thôi',
       content: <>
         <p style={{ margin: '4px 0' }}>{list.map(name).join(', ')}</p>
-        {posted > 0 && <p style={{ margin: '4px 0' }}>Có {posted} phiếu Đã ghi sổ: tồn kho được tính lại ngay.</p>}
-        {warns.length > 0 && <Alert type="warning" showIcon style={{ margin: '8px 0' }} message="Sau khi xóa, tồn kho bị âm:" description={<ul style={{ margin: 0, paddingLeft: 18 }}>{warns.map((w) => <li key={w}>{w}</li>)}</ul>} />}
+        {posted > 0 && <p style={{ margin: '4px 0' }}>Có {posted} phiếu Đã ghi sổ: {opt.postedNote ?? 'tồn kho được tính lại ngay'}.</p>}
+        {warns.length > 0 && <Alert type="warning" showIcon style={{ margin: '8px 0' }} message={opt.warnTitle ?? 'Sau khi xóa, tồn kho bị âm:'} description={<ul style={{ margin: 0, paddingLeft: 18 }}>{warns.map((w) => <li key={w}>{w}</li>)}</ul>} />}
         <b>Xóa xong không khôi phục được.</b> {opt.note ?? `Nội dung ${noun} vẫn lưu trong Nhật ký.`}
       </>,
       onOk: () => run(list),
     })
   }
-  if (!enabled) return { rowSelection: undefined, button: null, ask: () => {}, keys: [] as any[], toggle: () => {} }
+  if (!enabled) return { rowSelection: undefined, button: null, ask: () => {}, keys: [] as any[], toggle: () => {}, clear: () => {} }
   const toggle = (r: any) => { if (can(r)) setKeys((k) => (k.includes(r.id) ? k.filter((x) => x !== r.id) : [...k, r.id])) }
   return {
     rowSelection: {
@@ -142,7 +143,7 @@ export function useBulkDelete(table: string, rows: any[], onDone: () => void,
       getCheckboxProps: (r: any) => ({ disabled: !can(r), title: can(r) ? '' : `${noun[0].toUpperCase() + noun.slice(1)} này không xóa được` }),
     },
     button: picked.length > 0 && <Button danger icon={<DeleteOutlined />} loading={busy} onClick={() => ask()}>Xóa đã chọn ({picked.length})</Button>,
-    ask, keys, toggle,
+    ask, keys, toggle, clear: () => setKeys([]),
   }
 }
 
@@ -173,5 +174,58 @@ export function BulkSubmit({ rows, rpcName, action = 'submit', label = 'Ghi sổ
       title: `${label} (${drafts.length} phiếu)?`, content: 'Làm lần lượt theo ngày, ghi sổ ngay. Phiếu lỗi (ví dụ tháng đã khóa sổ, thiếu thông tin) giữ nguyên ở Nháp và được liệt kê lại.',
       onOk: run,
     })}>{label} ({drafts.length})</Button>
+  )
+}
+
+// v3.1: Sửa nhiều phiếu một lần (Quỹ tiền mặt, Phiếu bàn giao TS, CCDC) – tích ô cần đổi, áp cho mọi phiếu đã chọn.
+// Mỗi phiếu lưu qua voucher_save (như F2 → F3): phiếu Đã ghi sổ được ghi sổ lại, Nháp vẫn Nháp, giữ số phiếu.
+// Phiếu có dòng chi tiết PHẢI truyền linesOf (gửi lại dòng cũ), vì voucher_save thay toàn bộ dòng.
+// toHeader: một ô có thể ghi nhiều cột (ví dụ Ngày giờ bàn giao → handed_at + date).
+export type BulkField = { key: string; label: string; input: ReactNode; applies?: (r: any) => boolean; toHeader?: (v: any) => Record<string, any> }
+export function BulkEditModal({ kind, rows, fields, linesOf, onClose }: {
+  kind: 'cash' | 'asset'; rows: any[]; fields: BulkField[]; linesOf?: (r: any) => Promise<any[]>; onClose: (done?: boolean) => void }) {
+  const { modal } = AntApp.useApp()
+  const [form] = Form.useForm()
+  const [pick, setPick] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const run = async () => {
+    let vals: any
+    try { vals = await form.validateFields(pick) } catch { return }
+    setBusy(true)
+    const fails: string[] = []
+    let ok = 0
+    for (const r of [...rows].sort((a, b) => `${a.date}${a.no ?? ''}`.localeCompare(`${b.date}${b.no ?? ''}`))) {
+      const h: any = {}
+      for (const f of fields) if (pick.includes(f.key) && (!f.applies || f.applies(r))) Object.assign(h, f.toHeader ? f.toHeader(vals[f.key]) : { [f.key]: vals[f.key] })
+      if (!Object.keys(h).length) { fails.push(`${vname(r)}: không có ô nào áp dụng cho phiếu này`); continue }
+      try {
+        const lines = linesOf ? await linesOf(r) : null
+        await rpc('voucher_save', { p_kind: kind, p_id: r.id, p_header: h, p_lines: lines, p_post: r.status === 'posted' }); ok++
+      }
+      catch (e: any) { fails.push(`${vname(r)}: ${e.message}`) }
+    }
+    setBusy(false); onClose(true)
+    modal[fails.length ? 'warning' : 'success']({
+      title: `Đã sửa ${ok}/${rows.length} phiếu`, width: 640,
+      content: fails.length ? <><p>Các phiếu chưa sửa được (giữ nguyên nội dung cũ):</p><ul>{fails.map((f) => <li key={f}>{f}</li>)}</ul></> : undefined,
+    })
+  }
+  return (
+    <Modal open title={`Sửa ${rows.length} phiếu đã chọn`} okText={`Sửa ${rows.length} phiếu`} cancelText="Thôi" onOk={run} onCancel={() => onClose()}
+      okButtonProps={{ disabled: !pick.length, loading: busy }} width={560} destroyOnHidden>
+      <Form form={form} layout="vertical">
+        {fields.map((f) => {
+          const on = pick.includes(f.key)
+          return (
+            <Form.Item key={f.key} style={{ marginBottom: 12 }} label={<Checkbox checked={on} onChange={(e) => setPick((p) => e.target.checked ? [...p, f.key] : p.filter((k) => k !== f.key))}>{f.label}</Checkbox>}>
+              <Form.Item name={f.key} noStyle rules={on ? [{ required: true, message: 'Nhập ' + f.label.toLowerCase() }] : []}>
+                {isValidElement(f.input) ? cloneElement(f.input as any, { disabled: !on }) : f.input}
+              </Form.Item>
+            </Form.Item>
+          )
+        })}
+      </Form>
+      <p style={{ margin: 0, color: '#888', fontSize: 13 }}>Ô không tích giữ nguyên. Phiếu Đã ghi sổ được ghi sổ lại ngay, phiếu Nháp vẫn là Nháp, giữ nguyên số phiếu.</p>
+    </Modal>
   )
 }

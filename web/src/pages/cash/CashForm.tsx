@@ -9,6 +9,7 @@ import { fmtMoney, moneyToWords, numFormatter, numParser, toISO } from '../../li
 import { rpc, sb, q } from '../../lib/supabase'
 import { VoucherFormKeys, enterToNext, useEditMode } from '../../hotkeys'
 import { useBulkDelete } from '../../importui'
+import { cashDeleteOptions, expenseTree } from '../../lib/cash'
 
 export default function CashForm() {
   const { id } = useParams()
@@ -72,15 +73,13 @@ export default function CashForm() {
       content: `Tồn quỹ hiện tại ${fmtMoney(cur)} đ → sau khi ghi ${fmtMoney(after)} đ.` })
   }
 
-  // F8 xóa: phiếu Nháp (người lập hoặc có quyền Xóa); Quản trị xóa thêm phiếu Đã hủy
-  const delOne = useBulkDelete('cash_vouchers', v ? [v] : [], () => nav('/cash'), { everyone: true })
-  const canDelete = !!v?.id && ((isDK && canEditPerm) || (v.status === 'draft' ? (v.created_by === session?.user.id || perm('cash', 'delete')) : v.status === 'cancelled' && isAdmin))
+  // F8 xóa (v3.1 giống phiếu kho): có quyền Xóa ở Quỹ → phiếu Nháp, Đã ghi sổ, Đã hủy; người lập → phiếu Nháp của mình
+  const delOne = useBulkDelete('cash_vouchers', v ? [v] : [], () => nav('/cash'), cashDeleteOptions)
+  const canDelete = !!v?.id && (perm('cash', 'delete') || (isDK && canEditPerm) || (v.status === 'draft' && v.created_by === session?.user.id))
   const createNext = () => nav(`/cash/new?type=${type}&st=${(v ? v.status === 'draft' : !postMode) ? 'draft' : 'post'}`)
 
   // Cây danh mục chi phí: nhóm → mục
-  const tree = expenseCats.filter((c) => !c.parent_id && c.active).map((p) => ({
-    value: p.id, title: p.name, children: expenseCats.filter((c) => c.parent_id === p.id && c.active).map((c) => ({ value: c.id, title: c.name })),
-  }))
+  const tree = expenseTree(expenseCats)
   const label = CASH_TYPES[type]?.label ?? 'Phiếu quỹ'
   return (
     <div className="panel">
@@ -90,7 +89,7 @@ export default function CashForm() {
       </>} />
       <VoucherFormKeys editing={editable} canEdit={canEdit} editHint={editHint} onEdit={startEdit} postMode={postMode} setPostMode={setPostMode}
         onSave={onSave} busy={busy} onNew={canEditPerm && createNext}
-        onDelete={canDelete && (() => delOne.ask([v]))} deleteHint={canDelete ? 'Xóa phiếu này' : 'Chỉ xóa được phiếu Nháp (người lập hoặc có quyền Xóa)'} />
+        onDelete={canDelete && (() => delOne.ask([v]))} deleteHint={canDelete ? 'Xóa phiếu này' : 'Cần quyền Xóa ở Quỹ tiền mặt (người lập chỉ xóa được phiếu Nháp của mình)'} />
       <div className="voucher-form" onKeyDownCapture={enterToNext()}>
       <Form form={form} layout="vertical" disabled={!editable} style={{ maxWidth: 900 }} onValuesChange={em.setDirty}>
         <Row gutter={12}>
