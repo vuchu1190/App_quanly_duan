@@ -41,6 +41,7 @@ export default function AssetCardForm() {
     }
     q(sb.from('assets').select('*').eq('id', id).single()).then((a: any) => {
       setRec(a)
+      if (em.takeAutoEdit() && canEdit) em.startEdit()
       form.setFieldsValue({ ...a, project_id: a.project_id ?? 'central', ...Object.fromEntries(dateFields.map((k) => [k, a[k] ? dayjs(a[k]) : null])) })
     }).catch((e) => message.error(e.message))
   }, [id])

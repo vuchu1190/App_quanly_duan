@@ -6,7 +6,7 @@ import dayjs from 'dayjs'
 import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable } from '../../components'
 import { BulkSubmit, ImportButton, useBulkDelete } from '../../importui'
-import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
+import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../../hotkeys'
 import { useImports } from '../../imports'
 import { STATUS, CASH_TYPES, cashSigned } from '../../lib/constants'
 import { fmtDate, fmtMoney, toISO } from '../../lib/format'
@@ -68,7 +68,7 @@ export default function CashList() {
       </Space>
       <HotkeyBar actions={[
         { k: 'F1', run: sel && (() => open(sel)) },
-        { k: 'F2', run: sel && (() => open(sel)) },
+        { k: 'F2', run: sel && (() => nav(editUrl('/cash/' + sel.id))), hint: 'Mở thẳng phiếu đang chọn ở chế độ Sửa' },
         { k: 'F3', disabled: true, hint: 'Dùng trong form phiếu' },
         { k: 'F4', run: perm('cash', 'edit') && (() => nav(`/cash/new?type=${sel?.type || 'PC'}&st=${sel?.status === 'draft' ? 'draft' : 'post'}`)), primary: true, hint: 'Phiếu mới cùng loại thu / chi với phiếu đang chọn (mặc định phiếu chi)' },
         { k: 'F5', run: () => setShowFilter((x) => !x) },

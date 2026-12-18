@@ -6,7 +6,7 @@ import dayjs from 'dayjs'
 import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable } from '../../components'
 import { BulkSubmit, useBulkDelete } from '../../importui'
-import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
+import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../../hotkeys'
 import { ASSET_TYPES, STATUS } from '../../lib/constants'
 import { fmtDate, fmtDateTime, toISO } from '../../lib/format'
 import { sb, q } from '../../lib/supabase'
@@ -53,7 +53,7 @@ export default function AssetVoucherList() {
       </>} />
       <HotkeyBar actions={[
         { k: 'F1', run: sel && (() => open(sel)) },
-        { k: 'F2', run: sel && (() => open(sel)) },
+        { k: 'F2', run: sel && (() => nav(editUrl('/assets/vouchers/' + sel.id))), hint: 'Mở thẳng phiếu đang chọn ở chế độ Sửa' },
         { k: 'F3', disabled: true, hint: 'Dùng trong form phiếu' },
         { k: 'F4', run: perm('asset', 'edit') && (() => nav(`/assets/vouchers/new?type=GIAO&st=${sel?.status === 'draft' ? 'draft' : 'post'}`)), primary: true, hint: 'Phiếu bàn giao mới' },
         { k: 'F5', run: () => setShowFilter((x) => !x) },

@@ -37,6 +37,7 @@ export default function PoForm() {
     setPo(p); form.setFieldsValue({ ...p, date: dayjs(p.date) })
     setLines(ls.map((l: any) => ({ ...l, key: l.id, need_date: l.need_date ? dayjs(l.need_date) : null })))
     setProg(Object.fromEntries(ls.map((l: any) => [l.id, l])))
+    if (em.takeAutoEdit() && perm('po', 'edit') && p.status !== 'closed') em.startEdit()
   }
   useEffect(() => { load().catch((e) => message.error(e.message)) }, [id, warehouses.length])
 

@@ -49,6 +49,7 @@ export default function AssetVoucherForm() {
     const ls = await q(sb.from('asset_voucher_lines').select('*').eq('voucher_id', id).order('sort'))
     setV(x); setType(x.type); form.setFieldsValue({ ...x, date: dayjs(x.date), handed_at: x.handed_at ? dayjs(x.handed_at) : null, to_project_id: x.to_project_id ?? (x.type === 'DIEU_CHUYEN' ? 'central' : undefined) })
     setLines(ls.map((l: any) => ({ ...l, qty: l.qty != null ? Number(l.qty) : undefined, key: l.id, mode: !l.asset_id && l.new_item_id ? 'new' : 'card' })))
+    if (em.takeAutoEdit() && x.status !== 'cancelled' && perm('asset', 'edit')) { setPostMode(x.status === 'posted'); em.startEdit() }
   }
   useEffect(() => { load().catch((e) => message.error(e.message)) }, [id, projectId])
 

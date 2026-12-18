@@ -6,7 +6,7 @@ import dayjs from 'dayjs'
 import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable } from '../../components'
 import { BulkSubmit, ImportButton, useBulkDelete } from '../../importui'
-import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
+import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../../hotkeys'
 import { stockDeleteOptions } from '../../lib/stock'
 import { useImports } from '../../imports'
 import { FLOW_TYPES, STATUS, STOCK_TYPES } from '../../lib/constants'
@@ -70,7 +70,7 @@ export default function StockList() {
       </>} />
       <HotkeyBar actions={[
         { k: 'F1', run: selected && (() => open(selected)), hint: 'Mở phiếu đang chọn' },
-        { k: 'F2', run: selected && (() => open(selected)), hint: 'Mở phiếu đang chọn để sửa (phiếu Đã ghi sổ: bấm Bỏ ghi sổ trước)' },
+        { k: 'F2', run: selected && (() => nav(editUrl('/stock/' + selected.id))), hint: 'Mở thẳng phiếu đang chọn ở chế độ Sửa (cả phiếu đã ghi sổ)' },
         { k: 'F3', disabled: true, hint: 'Dùng trong form phiếu' },
         { k: 'F4', run: perm('stock', 'edit') && create, primary: true },
         { k: 'F5', run: () => setShowFilter((x) => !x) },

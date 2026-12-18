@@ -159,6 +159,8 @@ export function useConfirmLeave() {
  */
 export function useEditMode({ isNew, onExit }: { isNew: boolean; onExit: () => void }) {
   const [editing, setEditing] = useState(isNew)
+  // F2 ở danh sách mở form kèm ?edit=1 → vào thẳng chế độ Sửa sau khi nạp phiếu (chỉ một lần, F3 xong về Xem)
+  const autoEdit = useRef(new URLSearchParams(window.location.search).get('edit') === '1')
   const [dirty, setDirty] = useState(false)
   const leave = useConfirmLeave()
   useEscape(() => editing ? leave(dirty, onExit) : onExit())
@@ -166,8 +168,12 @@ export function useEditMode({ isNew, onExit }: { isNew: boolean; onExit: () => v
     editing, dirty, setDirty: () => { if (editing) setDirty(true) },
     startEdit: () => { setEditing(true); setDirty(false); focusFirst() },
     stopEdit: () => { setEditing(false); setDirty(false) },
+    /** Gọi sau khi nạp phiếu: true một lần nếu mở bằng F2 từ danh sách */
+    takeAutoEdit: () => { const v = autoEdit.current; autoEdit.current = false; return v },
   }
 }
+/** Đường dẫn mở form ở chế độ Sửa (F2 ở danh sách) */
+export const editUrl = (path: string) => path + (path.includes('?') ? '&' : '?') + 'edit=1'
 /** Đưa con trỏ vào ô nhập đầu tiên của form đang sửa */
 export const focusFirst = (sel = '.voucher-form') => setTimeout(() => {
   const f = document.querySelector<HTMLInputElement>(`${sel} input:not([disabled])`)

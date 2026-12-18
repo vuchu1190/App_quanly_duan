@@ -4,7 +4,7 @@ import { App as AntApp, DatePicker, Input, Progress, Select, Tag, Typography } f
 import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable, ZoneSelect } from '../../components'
 import { BulkSubmit, ImportButton, useBulkDelete } from '../../importui'
-import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
+import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../../hotkeys'
 import { useImports } from '../../imports'
 import { PO_STATUS, PO_TYPES } from '../../lib/constants'
 import { fmtDate, fmtPct, fmtQty, toISO } from '../../lib/format'
@@ -75,7 +75,7 @@ export default function PoList() {
       </>} />
       <HotkeyBar actions={[
         { k: 'F1', run: cur && (() => open(cur)), hint: 'Mở PO đang chọn' },
-        { k: 'F2', run: cur && (() => open(cur)), hint: 'Mở PO đang chọn để sửa' },
+        { k: 'F2', run: cur && (() => nav(editUrl('/po/' + cur.id))), hint: 'Mở thẳng PO đang chọn ở chế độ Sửa' },
         { k: 'F3', disabled: true, hint: 'Dùng trong form PO' },
         { k: 'F4', run: perm('po', 'edit') && (() => nav('/po/new')), primary: true },
         { k: 'F5', run: () => setShowFilter((x) => !x) },

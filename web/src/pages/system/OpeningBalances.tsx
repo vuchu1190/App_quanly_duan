@@ -10,7 +10,7 @@ import { ASSET_KINDS, ASSET_STATUS } from '../../lib/constants'
 import { assetValue } from '../../lib/asset'
 import { fmtDate, fmtMoney } from '../../lib/format'
 import { sb, q } from '../../lib/supabase'
-import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
+import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../../hotkeys'
 
 // Form mở từ đây: Esc quay lại màn Số dư đầu kỳ
 const back = (path: string) => path + (path.includes('?') ? '&' : '?') + 'back=' + encodeURIComponent('/system/opening')
@@ -36,7 +36,7 @@ export default function OpeningBalances() {
     p.then(setRows).catch((e) => message.error(e.message))
   }, [projectId, tab])
 
-  const open = (r: any) => nav(back(tab === 'stock' ? `/stock/${r.id}` : tab === 'cash' ? `/cash/${r.id}` : `/assets/card/${r.id}`))
+  const open = (r: any, ed = false) => nav((ed ? editUrl : (x: string) => x)(back(tab === 'stock' ? `/stock/${r.id}` : tab === 'cash' ? `/cash/${r.id}` : `/assets/card/${r.id}`)))
   const create = () => nav(back(tab === 'stock' ? '/stock/new?type=DK' : tab === 'cash' ? '/cash/new?type=DK' : '/assets/card/new'))
   useRowKeys(rows, sel?.id, { select: setSel, open })
 
@@ -59,7 +59,7 @@ export default function OpeningBalances() {
       <PageHeader title="Số dư đầu kỳ" sub={`${project?.code} – ${project?.name}. Nhập số liệu khi dự án bắt đầu dùng app. Các năm sau số dư tự chuyển, không phải nhập lại.`} />
       <HotkeyBar actions={[
         { k: 'F1', run: sel && (() => open(sel)), hint: 'Xem dòng đang chọn' },
-        { k: 'F2', run: canEdit && sel && (() => open(sel)), hint: 'Mở để sửa (trong form bấm F2)' },
+        { k: 'F2', run: canEdit && sel && (() => open(sel, true)), hint: 'Mở thẳng ở chế độ Sửa' },
         { k: 'F4', run: canEdit && create, primary: true, label: tab === 'stock' ? 'Phiếu tồn đầu kỳ' : tab === 'cash' ? 'Số dư quỹ' : 'Thẻ tài sản / CCDC' },
       ]} />
       {!canEdit && <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Cần quyền Sửa ở Hệ thống (hoặc Quản trị) để nhập số dư đầu kỳ." />}

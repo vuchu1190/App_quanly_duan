@@ -60,6 +60,7 @@ export default function StockForm() {
     const ls = await q(sb.from('stock_lines').select('*').eq('voucher_id', id).order('sort'))
     setV(x); setType(x.type); form.setFieldsValue({ ...x, date: dayjs(x.date) })
     setLines(ls.length ? ls.map((l: any) => ({ ...l, qty: Number(l.qty), key: l.id })) : [blank()]); setOrig(ls)
+    if (em.takeAutoEdit() && x.status !== 'cancelled' && (x.type === 'DK' ? isAdmin || perm('system', 'edit') : perm('stock', 'edit'))) { setPostMode(x.status === 'posted'); em.startEdit() }
   }
   useEffect(() => { load().catch((e) => message.error(e.message)) }, [id, projectId])
 

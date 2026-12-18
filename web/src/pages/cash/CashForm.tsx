@@ -35,6 +35,7 @@ export default function CashForm() {
     if (isNew) { form.setFieldsValue({ date: yearDefaultDate(year), images: [], ...(type === 'DK' ? { person: 'Số dư đầu kỳ', reason: 'Số dư đầu kỳ quỹ' } : {}) }); return }
     const x = await q(sb.from('cash_vouchers').select('*').eq('id', id).single())
     setV(x); setType(x.type); form.setFieldsValue({ ...x, date: dayjs(x.date) })
+    if (em.takeAutoEdit() && x.status !== 'cancelled' && (x.type === 'DK' ? isAdmin || perm('system', 'edit') : perm('cash', 'edit'))) { setPostMode(x.status === 'posted'); em.startEdit() }
   }
   useEffect(() => { load().catch((e) => message.error(e.message)) }, [id, projectId])
 
@@ -73,7 +74,7 @@ export default function CashForm() {
 
   // F8 xóa: phiếu Nháp (người lập hoặc có quyền Xóa); Quản trị xóa thêm phiếu Đã hủy
   const delOne = useBulkDelete('cash_vouchers', v ? [v] : [], () => nav('/cash'), { everyone: true })
-  const canDelete = !!v?.id && (isDK && canEditPerm) || (v.status === 'draft' ? (v.created_by === session?.user.id || perm('cash', 'delete')) : v.status === 'cancelled' && isAdmin)
+  const canDelete = !!v?.id && ((isDK && canEditPerm) || (v.status === 'draft' ? (v.created_by === session?.user.id || perm('cash', 'delete')) : v.status === 'cancelled' && isAdmin))
   const createNext = () => nav(`/cash/new?type=${type}&st=${(v ? v.status === 'draft' : !postMode) ? 'draft' : 'post'}`)
 
   // Cây danh mục chi phí: nhóm → mục

@@ -6,7 +6,7 @@ import { App as AntApp, Button, Descriptions, Drawer, Input, InputNumber, Modal,
 import { useApp, useLookups } from '../../context'
 import { ExcelButton, NoProject, PageHeader, StatusTag, Thumbs, DataTable } from '../../components'
 import { ImportButton } from '../../importui'
-import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
+import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../../hotkeys'
 import { useImports } from '../../imports'
 import { ASSET_KINDS, ASSET_STATUS, ASSET_TYPES } from '../../lib/constants'
 import { fmtDate, fmtDateTime, fmtMoney, fmtQty, numFormatter, numParser } from '../../lib/format'
@@ -48,7 +48,6 @@ export default function AssetRegister() {
   const data = useMemo(() => base.filter((a) => tab === 'all' || a.kind === tab), [base, tab])
 
   const canEdit = perm('asset', 'edit'), canDel = perm('asset', 'delete')
-  const open = (r: any) => nav('/assets/card/' + r.id)
   const toggle = (r: any) => setKeys((k) => (k.includes(r.id) ? k.filter((x) => x !== r.id) : [...k, r.id]))
   useRowKeys(data, sel?.id, { select: setSel, open: (r) => setCard(r), toggle })
 
@@ -85,7 +84,7 @@ export default function AssetRegister() {
       <Tabs activeKey={tab} onChange={setTab} items={[{ key: 'all', label: `Tất cả (${count('all')})` }, { key: 'TS', label: `Tài sản cố định (${count('TS')})` }, { key: 'CCDC', label: `CCDC (${count('CCDC')})` }]} />
       <HotkeyBar actions={[
         { k: 'F1', run: sel && (() => setCard(sel)), hint: 'Xem thẻ, lịch sử phiếu' },
-        { k: 'F2', run: sel && canEdit && (() => open(sel)), hint: 'Sửa thẻ đang chọn' },
+        { k: 'F2', run: sel && canEdit && (() => nav(editUrl('/assets/card/' + sel.id))), hint: 'Mở thẳng thẻ đang chọn ở chế độ Sửa' },
         { k: 'F3', disabled: true, hint: 'Dùng trong form thẻ' },
         { k: 'F4', run: canEdit && (() => nav('/assets/card/new')), primary: true },
         { k: 'F5', run: () => setShowFilter((x) => !x) },
@@ -148,7 +147,7 @@ function AssetCard({ asset, onClose, onChanged }: { asset: any; onClose: () => v
   return (
     <Drawer open size={560} onClose={onClose} title={`${asset.code} – ${asset.name}`} extra={<Space>
       {perm('asset', 'edit') && !val.auto && <Button onClick={() => setResOpen(true)}>Cập nhật giá trị còn lại</Button>}
-      {perm('asset', 'edit') && <Button type="primary" onClick={() => nav('/assets/card/' + asset.id)}>Sửa</Button>}
+      {perm('asset', 'edit') && <Button type="primary" onClick={() => nav(editUrl('/assets/card/' + asset.id))}>Sửa</Button>}
     </Space>}>
       <Descriptions column={1} size="small" bordered items={[
         { label: 'Loại / nhóm', children: `${ASSET_KINDS[asset.kind]}${asset.group_name ? ' · ' + asset.group_name : ''}` },
