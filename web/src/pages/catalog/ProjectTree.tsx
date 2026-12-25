@@ -113,7 +113,7 @@ export default function ProjectTree() {
   const selZone = sel?.type === 'zone' && sel.id ? sel.id : null
   const lvl = sel?.type === 'zone' ? (sel.id ? tree.depth(sel.id) : sel.parent ? tree.depth(sel.parent) + 1 : 0) : 0
   const canSave = !!sel && (sel.type === 'project' ? isAdmin : editable)
-  const canDel = !!sel && !!sel.id && deletable && !editing
+  const canDel = !!sel && !!sel.id && !editing && (sel.type === 'project' ? isAdmin : deletable)   // xóa dự án: chỉ Quản trị (v3.3)
   const startEdit = () => { setEditing(true); setDirty(false); focusFirst() }
   // Esc: đang sửa → hỏi nếu chưa ghi rồi đóng khung; đang xem → đóng khung
   useEscape(sel && (() => leave(editing && dirty, () => { setSel(null); setEditing(false) })))
@@ -137,7 +137,7 @@ export default function ProjectTree() {
         { k: 'F4', run: !editing && project && editable && (() => open({ type: 'zone', parent: selZone })), label: selZone ? 'Vị trí con' : 'Vị trí cấp 1', hint: 'Thêm vị trí (đang chọn vị trí thì thêm vị trí con)' },
         { k: 'F5', run: () => document.querySelector<HTMLInputElement>('.tree-search input')?.focus(), label: 'Tìm' },
         { k: 'F8', run: canDel && (() => modalApi.confirm({ title: delTitle, okText: 'Xóa', okButtonProps: { danger: true }, cancelText: 'Thôi', onOk: del })), danger: true,
-          hint: 'Xóa dự án / vị trí / hạng mục chưa phát sinh PO, phiếu, tiến độ (cần tích Xóa)' },
+          hint: 'Xóa vị trí / hạng mục chưa phát sinh (cần tích Xóa), dự án chưa phát sinh (Quản trị). Dự án đã có số liệu: Hệ thống → Dữ liệu' },
       ]} extra={sel && <EscHint editing={editing} />} />
       <Row gutter={16}>
         <Col xs={24} md={12}>

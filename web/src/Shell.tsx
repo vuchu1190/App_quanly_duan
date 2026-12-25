@@ -33,7 +33,8 @@ import OpeningBalances from './pages/system/OpeningBalances'
 import Numbering from './pages/system/Numbering'
 import Locks from './pages/system/Locks'
 import AuditLog from './pages/system/AuditLog'
-import Backup from './pages/system/Backup'
+import Data from './pages/system/Data'
+import { BackupProvider } from './backupctx'
 import PrintPage from './pages/print/PrintPage'
 import ProgressUpdate from './pages/progress/ProgressUpdate'
 import ProgressReport from './pages/reports/ProgressReport'
@@ -46,7 +47,7 @@ export default function Shell() {
   if (!session) return <Login />
   if (profile?.must_change_password || recovery) return <ChangePasswordPage />
   if (loc.pathname.startsWith('/print/')) return <Routes><Route path="/print/:kind/:id" element={<PrintPage />} /></Routes>
-  return <MainLayout />
+  return <BackupProvider><MainLayout /></BackupProvider>
 }
 
 function MainLayout() {
@@ -97,7 +98,7 @@ function MainLayout() {
       perm('system', 'view') && { key: '/system/numbering', label: 'Đánh số phiếu' },
       perm('lock', 'view') && { key: '/system/locks', label: 'Khóa sổ' },
       perm('system', 'view') && { key: '/system/log', label: 'Nhật ký' },
-      { key: '/system/backup', label: 'Sao lưu về PC' },
+      { key: '/system/data', label: 'Dữ liệu' },
     ].filter(Boolean) },
   ].filter(Boolean)
 
@@ -152,7 +153,7 @@ function MainLayout() {
               <Route path="/system/years" element={<FiscalYears />} />
               <Route path="/system/opening" element={<OpeningBalances />} />
               <Route path="/system/log" element={<AuditLog />} />
-              <Route path="/system/backup" element={<Backup />} />
+              <Route path="/system/data" element={<Data />} />
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>
           )}

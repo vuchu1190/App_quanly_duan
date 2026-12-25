@@ -768,5 +768,70 @@ await throws('Bản trên PC thiếu hẳn một phần: không ghi nhận', asy
 await throws('Người ngoài dự án: không sao lưu được', () => cnt('out'), /không làm việc/)
 await throws('Không ghi thẳng vào lịch sử sao lưu', () => as('admin', `insert into backup_log(project_id,is_full,counts,files) values ($1,true,'{}',0)`, [P]), /row-level security/)
 await ok('Người ngoài dự án không thấy lịch sử sao lưu', async () => eq((await one('out', 'select count(*) n from backup_log')).n, 0, 'số dòng'))
+console.log('Xóa dữ liệu dự án, xóa tài khoản (v3.3, migration 019)')
+await db.exec(readFileSync(new URL('../migrations/019_purge.sql', import.meta.url), 'utf8'))
+const purge = (u, p, mode, code) => one(u, 'select project_purge($1,$2,$3) c', [p, mode, code])
+const n = async (sql, p) => Number((await db.query(sql, p)).rows[0].n)
+const CODE = (await db.query('select code from projects where id=$1', [P])).rows[0].code
+await throws('Không phải Quản trị: không xóa được dữ liệu dự án', () => purge('cbkt', P, 'data', CODE), /Chỉ Quản trị/)
+await throws('Gõ sai mã dự án: không xóa', () => purge('admin', P, 'data', CODE + 'x'), /không đúng/)
+await throws('Mức xóa lạ: không xóa', () => purge('admin', P, 'het', CODE), /không hợp lệ/)
+// Dữ liệu dự án 2 phải còn nguyên; một thẻ sinh ở dự án 1 đã sang dự án 2, một phiếu dự án 2 nhắc thẻ đang ở dự án 1
+const moved = await save('admin', null, { kind: 'CCDC', name: 'Máy cắt chuyển đi', unit_id: UNIT, qty: 1, original_value: 1e6, project_id: P })
+await giao('cbkt', moved, null, 'Tổ anh Nam', '2026-12-12 08:00+07')
+await db.exec(`select set_config('app.rpc','on',false)`); await db.query('update assets set project_id=$1 where id=$2', [P2, moved])
+const inP = await save('admin', null, { kind: 'CCDC', name: 'Máy mài về dự án 1', unit_id: UNIT, qty: 1, original_value: 1e6, project_id: P })
+const av2 = (await db.query(`insert into asset_vouchers(project_id,type,no,date,status) values ($1,'GIAO','GS-DA02-X','2026-12-01','posted') returning id`, [P2])).rows[0].id
+await db.query('insert into asset_voucher_lines(voucher_id,asset_id) values ($1,$2)', [av2, inP]); await db.exec(`select set_config('app.rpc','',false)`)
+await as('admin', `insert into period_locks(project_id,month,locked) values ($1,'2026-12-01',true) on conflict (project_id,month) do update set locked=true`, [P]).catch(() => db.query(`insert into period_locks(project_id,month,locked) values ($1,'2026-12-01',true) on conflict (project_id,month) do update set locked=true`, [P]))
+const keep = async () => JSON.stringify((await db.query(`select (select count(*) from stock_vouchers where project_id<>$1) a,(select count(*) from stock_lines l join stock_vouchers v on v.id=l.voucher_id where v.project_id<>$1) b,
+  (select count(*) from cash_vouchers where project_id<>$1) c,(select count(*) from pos where project_id<>$1) d,(select count(*) from zones where project_id<>$1) e,(select count(*) from audit_log where project_id is distinct from $1) f,(select count(*) from items) g,(select count(*) from crews) h`, [P])).rows[0])
+await ok('Mức 1, tháng 12 đang khóa sổ: xóa hết phiếu, PO, quỹ, thẻ, tiến độ, Nhật ký; giữ dự án, vị trí, hạng mục, người làm việc', async () => {
+  const before = await keep(), z = await n('select count(*) n from zones where project_id=$1', [P]), w = await n('select count(*) n from work_items w join zones z on z.id=w.zone_id where z.project_id=$1', [P]), up = await n('select count(*) n from user_projects where project_id=$1', [P])
+  const c = (await purge('admin', P, 'data', CODE)).c
+  if (!(c.stock_vouchers > 0 && c.pos > 0 && c.cash_vouchers > 0)) throw new Error('dữ liệu thử rỗng')
+  for (const t of ['stock_vouchers', 'pos', 'cash_vouchers', 'asset_vouchers', 'assets', 'progress_updates', 'period_locks']) eq(await n(`select count(*) n from ${t} where project_id=$1`, [P]), 0, t)
+  eq(await n('select count(*) n from zones where project_id=$1', [P]), z, 'vị trí'); eq(await n('select count(*) n from work_items w join zones z on z.id=w.zone_id where z.project_id=$1', [P]), w, 'hạng mục'); eq(await n('select count(*) n from user_projects where project_id=$1', [P]), up, 'người làm việc')
+  const l = (await db.query('select action, user_id, old_data from audit_log where project_id=$1', [P])).rows
+  eq(l.length, 1, 'Nhật ký còn 1 dòng'); eq(l[0].action, 'purge', 'thao tác'); eq(l[0].user_id, U.admin, 'người xóa'); eq(l[0].old_data.so_luong.stock_vouchers, c.stock_vouchers, 'số phiếu')
+  eq(await keep(), before, 'dữ liệu dự án khác, danh mục chung')
+})
+await ok('Thẻ đã sang dự án khác được giữ; phiếu dự án khác vẫn đọc được mã thẻ đã xóa', async () => {
+  eq(await n('select count(*) n from assets where id=$1 and project_id=$2', [moved, P2]), 1, 'thẻ')
+  const l = (await db.query('select asset_id, new_code, note from asset_voucher_lines where voucher_id=$1', [av2])).rows[0]
+  eq(l.asset_id, null, 'liên kết'); if (!/^CC-/.test(l.new_code) || !/Máy mài/.test(l.note)) throw new Error(JSON.stringify(l))
+})
+await ok('Sau mức 1 nhập lại được ngay, số phiếu đánh lại từ 001', async () => {
+  const r = await vs('admin', 'stock', null, { project_id: P, type: 'NK', date: '2026-12-10', warehouse_id: await WH() }, [{ item_id: VT, qty: 3 }], true)
+  eq((await one('admin', 'select no from stock_vouchers where id=$1', [r.id])).no, '12.26-NK-001', 'số phiếu')
+})
+await ok('Mức 2: xóa cả dự án, vị trí, kho dự án; dự án khác nguyên vẹn', async () => {
+  const before = await keep(), wh = await WH()
+  await purge('admin', P, 'all', CODE)
+  eq(await n('select count(*) n from projects where id=$1', [P]), 0, 'dự án'); eq(await n('select count(*) n from zones where project_id=$1', [P]), 0, 'vị trí'); eq(await n('select count(*) n from warehouses where id=$1', [wh]), 0, 'kho')
+  eq(await n('select count(*) n from audit_log where project_id=$1', [P]), 1, 'Nhật ký còn 1 dòng'); eq(await keep(), before, 'dự án khác')
+})
+await ok('Sau khi xóa, Nhật ký ghi lại bình thường', async () => {
+  const a = await n('select count(*) n from audit_log'); await as('admin', `insert into crews(code,name) values('TD-X','Tổ X')`); eq(await n('select count(*) n from audit_log'), a + 1, 'dòng mới')
+})
+await ok('Xóa dự án trống có 2 tháp trùng mã tầng; người có tích Xóa nhưng không phải Quản trị thì không xóa được', async () => {
+  const p = (await one('admin', `insert into projects(code,name) values('DA-2T','Hai tháp') returning id`)).id
+  for (const c of ['T1', 'T2']) { const t = (await one('admin', `insert into zones(project_id,code,name) values($1,$2,$2) returning id`, [p, c])).id; await as('admin', `insert into zones(project_id,parent_id,code,name) values($1,$2,'T05','Tầng 5')`, [p, t]) }
+  await as('admin', 'insert into user_projects values ($1,$2)', [U.qs, p])
+  await throws('  QS xóa dự án', () => as('qs', 'select project_delete($1)', [p]), /Chỉ Quản trị/)
+  await as('admin', 'select project_delete($1)', [p]); eq(await n('select count(*) n from projects where id=$1', [p]), 0, 'dự án')
+})
+await throws('Người thường không xóa được tài khoản', () => as('qs', 'select user_delete($1)', [U.cbkt]), /Chỉ Quản trị/)
+await throws('Quản trị không tự xóa mình', () => as('admin', 'select user_delete($1)', [U.admin]), /tự xóa/)
+await ok('Xóa tài khoản: mất đăng nhập và quyền, còn tên trên phiếu cũ, có Nhật ký, tạo lại cùng email được', async () => {
+  const p = (await db.query('select email from profiles where id=$1', [U.cbkt])).rows[0]
+  await as('admin', 'select user_delete($1)', [U.cbkt])
+  eq(await n('select count(*) n from auth.users where id=$1', [U.cbkt]), 0, 'đăng nhập'); eq(await n('select count(*) n from user_perms where user_id=$1', [U.cbkt]), 0, 'quyền')
+  const u = (await db.query('select * from profiles where id=$1', [U.cbkt])).rows[0]; eq(u.active, false, 'khóa'); if (!u.deleted_at || !u.full_name) throw new Error('mất tên')
+  eq(await n(`select count(*) n from audit_log where action='delete_user' and record_id=$1`, [U.cbkt]), 1, 'nhật ký')
+  const nid = '00000000-0000-0000-0000-0000000000aa'; await db.query('insert into auth.users(id,email) values ($1,$2)', [nid, p.email]); eq(await n('select count(*) n from profiles where id=$1 and active', [nid]), 1, 'tạo lại')
+})
+await throws('Tài khoản đã xóa không xóa lần nữa', () => as('admin', 'select user_delete($1)', [U.cbkt]), /Không tìm thấy/)
+await throws('Tài khoản đã xóa (phiên còn mở) không đọc được dữ liệu dự án', () => as('cbkt', 'select project_counts($1)', [P2]), /không làm việc/)
 console.log(`\n${pass} đạt, ${fail} lỗi`)
 process.exit(fail ? 1 : 0)

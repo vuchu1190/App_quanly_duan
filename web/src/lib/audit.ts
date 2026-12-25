@@ -5,7 +5,7 @@ export const AUDIT_TABLES: Record<string, string> = {
   stock_vouchers: 'Phiếu kho', stock_lines: 'Dòng phiếu kho', pos: 'PO', po_lines: 'Dòng PO', cash_vouchers: 'Phiếu thu / chi',
   asset_vouchers: 'Phiếu CCDC', asset_voucher_lines: 'Dòng phiếu CCDC', assets: 'Thẻ CCDC / tài sản', items: 'Danh mục vật tư',
   projects: 'Dự án', zones: 'Vị trí', work_items: 'Hạng mục', project_roles: 'Vai trò (cũ)', user_perms: 'Phân quyền', user_projects: 'Dự án được làm việc', numbering_settings: 'Quy tắc số phiếu', profiles: 'Người dùng', period_locks: 'Khóa sổ', auth_users: 'Tài khoản',
-  units: 'Đơn vị tính', crews: 'Tổ đội', cancel_reasons: 'Lý do hủy', expense_categories: 'Danh mục chi phí', warehouses: 'Kho', backup_log: 'Sao lưu về PC', fiscal_years: 'Năm tài chính', progress_updates: 'Cập nhật tiến độ',
+  units: 'Đơn vị tính', crews: 'Tổ đội', cancel_reasons: 'Lý do hủy', expense_categories: 'Danh mục chi phí', warehouses: 'Kho', backup_log: 'Lưu dữ liệu về PC', fiscal_years: 'Năm tài chính', progress_updates: 'Cập nhật tiến độ',
 }
 export const auditAction = (a: string) => {
   if (a === 'insert') return 'Tạo'
@@ -13,6 +13,8 @@ export const auditAction = (a: string) => {
   if (a === 'delete') return 'Xóa'
   if (a === 'create_user') return 'Tạo tài khoản'
   if (a === 'reset_password') return 'Đặt lại mật khẩu'
+  if (a === 'delete_user') return 'Xóa tài khoản'
+  if (a === 'purge') return 'Xóa dữ liệu dự án'
   if (a === 'renumber') return 'Đánh lại số phiếu'
   const [, from, to] = a.match(/status:(\w*)>(\w*)/) || []
   if (to === 'posted') return 'Ghi sổ'

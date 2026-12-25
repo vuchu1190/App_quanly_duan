@@ -31,8 +31,10 @@ export async function pickFolder(): Promise<Dir | undefined> {
     return d
   } catch (e: any) { if (e?.name === 'AbortError') return undefined; throw e }
 }
+/** Đã được phép ghi sẵn (không cần hỏi lại) → tự lưu được theo giờ */
+export const folderReady = async (d: any): Promise<boolean> => { try { return (await d.queryPermission({ mode: 'readwrite' })) === 'granted' } catch { return false } }
 export async function allowFolder(d: any): Promise<boolean> {
-  return (await d.queryPermission({ mode: 'readwrite' })) === 'granted' || (await d.requestPermission({ mode: 'readwrite' })) === 'granted'
+  return await folderReady(d) || (await d.requestPermission({ mode: 'readwrite' })) === 'granted'
 }
 async function write(dir: Dir, name: string, data: Blob | string | ArrayBuffer) {
   const w = await (await dir.getFileHandle(name, { create: true })).createWritable()   // ghi file tạm, đóng xong mới thay file cũ

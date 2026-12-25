@@ -9,7 +9,7 @@ App gồm 2 phần, giống một cửa hàng: **Supabase** là cái kho (lưu d
    - Database password: đặt mật khẩu mạnh và cất giữ (app không cần, chỉ để quản trị).
 2. Đợi dự án tạo xong, vào **SQL Editor → New query**:
    - Mở file `supabase/migrations/001_schema.sql`, copy toàn bộ, dán vào, bấm **Run**.
-   - Làm tương tự lần lượt với `002_storage.sql`, `003_images_optional.sql`, `004_progress.sql`, `005_admin_users.sql`, `006_voucher_delete.sql`, `007_zone_tree.sql`, `008_drop_drawings.sql`, `009_voucher_rules.sql`, `010_permissions.sql`, `011_numbering.sql`, `012_no_approval.sql`, `013_asset_register.sql`, `014_catalog_delete.sql`, `015_edit_posted.sql`, `016_fiscal_year.sql`, `017_delete_posted.sql`, `018_backup.sql`. Mỗi file chỉ chạy **một lần**.
+   - Làm tương tự lần lượt với `002_storage.sql`, `003_images_optional.sql`, `004_progress.sql`, `005_admin_users.sql`, `006_voucher_delete.sql`, `007_zone_tree.sql`, `008_drop_drawings.sql`, `009_voucher_rules.sql`, `010_permissions.sql`, `011_numbering.sql`, `012_no_approval.sql`, `013_asset_register.sql`, `014_catalog_delete.sql`, `015_edit_posted.sql`, `016_fiscal_year.sql`, `017_delete_posted.sql`, `018_backup.sql`, `019_purge.sql`. Mỗi file chỉ chạy **một lần**.
 3. Vào **Project Settings → API** (hoặc **Connect**), copy 2 giá trị:
    - `Project URL` (dạng `https://xxxx.supabase.co`)
    - `anon public` key (chuỗi dài bắt đầu bằng `eyJ...` hoặc `sb_publishable_...`). Khóa này được phép nằm trong web; dữ liệu đã được khóa theo quyền ở cơ sở dữ liệu.
@@ -63,11 +63,11 @@ Các quy tắc nằm ở tầng dữ liệu nên không ai lách được qua gi
 - Tồn kho được phép âm (từ v2.3), **tồn quỹ tiền mặt cũng được phép âm (từ v2.6)**: ghi sổ / sửa / xóa phiếu làm tồn âm vẫn làm được, app hiện cảnh báo trước.
 - **Sửa phiếu đã ghi sổ (từ v2.6)**: mở phiếu (chế độ Xem) → **F2** sửa thẳng, không cần Bỏ ghi sổ → chọn **Ghi sổ** hoặc **Nháp** → **F3** ghi, phiếu về chế độ Xem. Cơ sở dữ liệu làm trọn gói một lần (hàm `voucher_save`): tự bỏ ghi → lưu nội dung mới → ghi sổ lại; bước nào lỗi thì giữ nguyên phiếu cũ (vẫn Đã ghi sổ, nội dung cũ). Phiếu giữ nguyên số. Cần tích Sửa ở phân hệ đó; tháng đã khóa sổ thì F2 mờ. Ví dụ `12.26-NK-001` nhập 275 m² Volakas, thực nhận 270 m²: F2 → sửa 270 → F3, tồn kho tự giảm 5 m². Muốn đưa về Nháp: F2 → chọn Nháp → F3. Không còn nút **Bỏ ghi sổ**, **Hủy phiếu** (phiếu Đã hủy cũ vẫn xem / xóa được, không sửa được).
 - Không đổi được ngày phiếu sang **năm khác** (dữ liệu năm nào thuộc năm đó): phiếu 20/12/2026 không sửa được thành 02/01/2027.
-- Tháng đã khóa sổ: không tạo, sửa, bỏ ghi sổ hay xóa phiếu nào có ngày trong tháng đó.
+- Tháng đã khóa sổ: không tạo, sửa, bỏ ghi sổ hay xóa phiếu nào có ngày trong tháng đó (ngoại lệ duy nhất: Quản trị xóa dữ liệu cả dự án, mục 4g).
 - Xóa danh mục, dự án, vị trí, hạng mục, PO (từ v2.5): **chưa phát sinh thì xóa được, đã phát sinh thì không xóa** (cơ sở dữ liệu chặn, app báo lý do). Không còn công tắc "Đang dùng" ở danh mục, vị trí, hạng mục (dự án vẫn có).
   - Danh mục vật tư, Danh mục khác (ĐVT, tổ đội, lý do hủy, danh mục chi phí): tích chọn rồi F8, cần tích Xóa ở Danh mục; người tạo mã vật tư tự xóa được mã của mình. Kho: chỉ Quản trị. Ví dụ mã `DA-GR-018` tạo nhầm, chưa lên PO / phiếu → xóa được; mã đã xuất 120 m² cho tổ đội → không xóa.
   - Vị trí / hạng mục: cần tích Xóa ở "Dự án, vị trí, hạng mục"; vị trí phải xóa hết vị trí con và hạng mục trước.
-  - Dự án: người có tích Xóa ở "Dự án, vị trí, hạng mục" của dự án đó (không riêng Quản trị), khi dự án chưa có PO, phiếu kho, phiếu bàn giao, thẻ tài sản, phiếu thu chi, tiến độ. Xóa kèm vị trí, hạng mục, kho dự án.
+  - Dự án: **chỉ Quản trị** (từ v3.3), khi dự án chưa có PO, phiếu kho, phiếu bàn giao, thẻ tài sản, phiếu thu chi, tiến độ. Xóa kèm vị trí, hạng mục, kho dự án. Dự án đã có số liệu: xem mục 4g.
   - PO: xóa được ở mọi trạng thái nếu chưa có phiếu kho nào gắn PO (kể cả phiếu Nháp); đã có thì Đóng PO. Dòng PO xóa theo.
   - Mọi lần xóa ghi Nhật ký.
 - Nhập PO, phiếu kho, phiếu thu chi từ Excel: cột **Mã vị trí** ghi mã đầy đủ từ cấp 1 nối bằng dấu chấm, tối đa 8 cấp (`T1.T05.CH01.WC1`); file cũ ghi cột "Mã phân khu" vẫn nhập được. File mẫu có sheet **Mã vị trí – hạng mục** liệt kê mọi hạng mục của dự án đang chọn để copy mã; mẫu PO lấy mã thật của dự án làm dòng ví dụ (nhập thử được ngay).
@@ -81,7 +81,7 @@ Các quy tắc nằm ở tầng dữ liệu nên không ai lách được qua gi
   - Xóa thẻ (F8): chỉ thẻ chưa có phiếu nào (nhập nhầm). Đã có phiếu → chuyển Thanh lý.
   - **Phiếu bàn giao**: bắt buộc Người nhận (chọn nhân sự / tổ đội, hoặc gõ tên + SĐT người ngoài) và Ngày giờ bàn giao; ngày phiếu lấy theo ngày giờ bàn giao. Lô CCDC giao một phần: ghi "SL giao" nhỏ hơn số lượng thẻ → app tách thẻ con (giao 2 / 4 máy `CC-0001` → thẻ `CC-0001.1` 2 máy cho người nhận, `CC-0001` còn 2 máy; nguyên giá chia theo tỉ lệ, làm tròn đồng). Đưa phiếu về Nháp hoặc xóa phiếu (từ v3.1) thì gộp lại. Thu hồi = lập phiếu bàn giao lại cho thủ kho.
   - Phiếu loại cũ (Nhận về, Thu hồi, Điều chuyển, Báo hỏng / mất) không tạo mới nữa, phiếu đã có vẫn xem / bỏ ghi sổ được.
-- Khóa sổ theo tháng; mở khóa phải ghi lý do. Mọi thay đổi ghi vào nhật ký, không ai sửa / xóa được.
+- Khóa sổ theo tháng; mở khóa phải ghi lý do. Mọi thay đổi ghi vào nhật ký, không ai sửa / xóa được (trừ khi Quản trị xóa dữ liệu cả dự án, mục 4g).
 
 ## 4b. Phân quyền dạng tích (từ v2.3)
 
@@ -132,15 +132,26 @@ Trên laptop có phím Fn: bấm Fn + F1… nếu máy không nhận. Trên đi�
 - **Số dư tự chuyển sang năm sau**: tồn kho, tồn quỹ cộng dồn từ phiếu đầu tiên, nên tồn đầu năm 2027 luôn đúng bằng tồn cuối năm 2026, kể cả khi sửa lại phiếu năm 2026. Không chép phiếu, không phải bấm lại. Ví dụ 31/12/2026 kho còn 45 m² Volakas, quỹ 3.200.000 đ → báo cáo tháng 01/2027 có tồn đầu kỳ 45 m², 3.200.000 đ. Thẻ tài sản, PO dở dang, danh mục dùng chung mọi năm (PO cấp 60% năm 2026 vẫn nhận tiếp năm 2027, % cấp cộng dồn).
 - **Chuyển năm** (F10 ở màn Năm tài chính): tạo năm sau (nếu chưa có) + khóa sổ 12 tháng năm đang chọn của mọi dự án. Năm còn phiếu Nháp thì phải ghi sổ hoặc xóa trước. Cần sửa lại tháng nào thì mở khóa ở **Khóa sổ** (ghi lý do), sửa xong khóa lại.
 
-## 4f. Sao lưu về PC (từ v3.2)
+## 4f. Lưu dữ liệu về PC (từ v3.2)
 
-- **Hệ thống → Sao lưu về PC**: mọi tài khoản dùng được, trên **máy tính, bằng Chrome hoặc Edge** (điện thoại không ghi được vào thư mục). F5 chọn thư mục (chọn một lần, trình duyệt nhớ), tích dự án, **F10** sao lưu.
+- **Hệ thống → Dữ liệu → Lưu dữ liệu về PC** (trước v3.3 là menu Sao lưu về PC): mọi tài khoản dùng được, trên **máy tính, bằng Chrome hoặc Edge** (điện thoại không ghi được vào thư mục). F5 chọn thư mục (chọn một lần, trình duyệt nhớ), tích dự án, **F10** sao lưu.
 - Mỗi người chỉ sao lưu được dự án mình làm việc và phân hệ có tích **Xem**. **Bản đủ** = có Xem ở PO, Phiếu kho, CCDC & Tài sản, Quỹ, Tiến độ, Hệ thống; thiếu một phân hệ là **bản một phần**, lưu ở thư mục riêng `<mã dự án>_<tên đăng nhập>` để không ghi đè bản đủ.
 - Thư mục mỗi dự án, ví dụ `TS-Mas-004`: **`Mo_ho_so.html`** (bấm đúp để xem, không cần mạng: tìm, lọc, xem ảnh, in), `So_lieu.xlsx`, `Anh`, `Ban_cu` (dữ liệu gốc từng ngày, giữ 30 ngày có sao lưu gần nhất). Muốn chép đi nơi khác thì chép **cả thư mục dự án**.
 - Lần sau chỉ tải ảnh mới. Ảnh đã về PC không bị xóa, kể cả khi trên web đã xóa. Ví dụ hôm qua có 1.240 ảnh, hôm nay thêm 24 ảnh thì chỉ tải 24.
 - Tải xong, cơ sở dữ liệu **đối chiếu số dòng từng loại** với web; lệch thì không ghi nhận. Mỗi lần sao lưu có trong Nhật ký (ai, lúc nào).
 - **Nhắc hằng ngày**: Quản trị thấy thanh vàng ở Tổng quan nếu hôm nay còn dự án đang chạy chưa có bản đủ (bản đủ của ai cũng tính). Đây là nhắc, không tự chạy.
 - Bản trên PC chỉ để đọc, chưa có nút đưa dữ liệu ngược lên web. Không gồm mật khẩu tài khoản. Hồ sơ có thể có số liệu quỹ: để ở máy có mật khẩu và chép thêm một bản sang ổ khác.
+
+- **Tự lưu hằng ngày (từ v3.3)**: bật công tắc, chọn giờ (ví dụ 17:00). Tới giờ, app **đang mở** trên máy đó hiện hộp lưu dữ liệu ở bất kỳ màn hình nào, phiếu đang nhập dở không mất. Nếu trình duyệt đã được phép ghi thư mục (chọn "Cho phép trong mỗi lần truy cập" khi Chrome hỏi) thì tự chạy luôn, chưa thì bấm **Lưu ngay**. Có nút Để sau 15 phút, Bỏ qua hôm nay. Máy tắt lúc tới giờ thì lần mở app sau nhắc bù. Cài đặt riêng cho từng tài khoản trên từng máy.
+
+## 4g. Xóa dữ liệu dự án, xóa tài khoản (từ v3.3, chỉ Quản trị)
+
+- **Hệ thống → Dữ liệu → Xóa dữ liệu**: chọn dự án → chọn mức → **gõ đúng mã dự án** → F8. Xóa cả phiếu đã ghi sổ và tháng đã khóa sổ, **không khôi phục được**. Màn hình báo bản lưu về PC gần nhất và số thay đổi sau đó, chỉ để nhắc, không chặn.
+  - **Mức 1 – Xóa số liệu, giữ khung**: xóa phiếu kho, PO, quỹ, bàn giao, thẻ TS CCDC, tiến độ, khóa sổ, Nhật ký, ảnh; giữ dự án, vị trí, hạng mục, người được làm việc. Số phiếu đánh lại từ 001. Hợp khi nhập thử xong muốn làm lại.
+  - **Mức 2 – Xóa cả dự án**: xóa thêm vị trí, hạng mục, kho dự án và chính dự án.
+  - Luôn giữ: danh mục dùng chung, tài khoản, thẻ đã chuyển sang dự án khác (kèm ảnh), một dòng Nhật ký ghi ai xóa, lúc nào, bao nhiêu phiếu.
+  - Số liệu xóa trọn gói (lỗi thì giữ nguyên tất cả), ảnh dọn sau. Đứt mạng khi dọn ảnh: mức 1 bấm xóa lại, mức 2 bấm **Dọn ảnh** ở thanh vàng.
+- **Hệ thống → Người dùng → F8**: xóa tài khoản đang chọn. Mất đăng nhập và mọi quyền; tên vẫn còn trên phiếu cũ, Nhật ký. Tạo lại được tài khoản mới cùng email. Không tự xóa được tài khoản của mình. Chỉ tạm nghỉ thì tắt **Hoạt động**.
 
 ## 5. Kiểm tra quy tắc không cần Supabase
 
@@ -191,3 +202,4 @@ Bản v2.0–v2.2 có lịch sử git riêng (trước khi đưa code lên GitHu
 | v3.0.1 | 18/12/2026 | F2 ở danh sách (phiếu kho, quỹ, bàn giao, PO, Sổ tài sản, Số dư đầu kỳ) mở thẳng phiếu ở chế độ Sửa, không phải bấm F2 lần nữa; sửa lỗi mở phiếu Quỹ tiền mặt bị trắng trang |
 | v3.1 | 18/12/2026 | Quỹ tiền mặt và Phiếu bàn giao TS, CCDC: tích chọn mọi phiếu, **F8 xóa nhiều** cả phiếu Đã ghi sổ (cần tích Xóa; quỹ: báo tồn quỹ trước / sau; bàn giao: thẻ trả về như trước phiếu, gộp thẻ con), **F2 Sửa (n)** hàng loạt (quỹ: Ngày, Người nộp / nhận, Lý do, Danh mục chi phí; bàn giao: Người nhận, Ngày giờ bàn giao, Diễn giải) (migration 017) |
 | v3.2 | 25/12/2026 | **Sao lưu về PC** (mục 4f): mọi tài khoản sao lưu dự án mình làm việc theo quyền Xem; bản đọc `Mo_ho_so.html` không cần mạng + Excel + ảnh, chỉ tải ảnh mới, đối chiếu với web; Quản trị được nhắc hằng ngày ở Tổng quan; Nhật ký ghi thêm dự án của từng dòng (migration 018) |
+| v3.3 | 25/12/2026 | Menu **Hệ thống → Dữ liệu**: Lưu dữ liệu về PC có **hẹn giờ hằng ngày**; **Xóa dữ liệu** dự án 2 mức, kể cả tháng khóa sổ, chốt bằng gõ mã dự án, dọn luôn ảnh và Nhật ký (mục 4g). **Xóa tài khoản** người dùng (F8). Xóa dự án chỉ còn Quản trị; sửa lỗi không xóa được dự án có tầng trùng mã ở hai tháp (migration 019) |

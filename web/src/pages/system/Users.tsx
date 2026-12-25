@@ -7,7 +7,7 @@ import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkey
 import { ACTS, MODULES } from '../../lib/constants'
 import type { Act } from '../../lib/constants'
 import { fmtDate } from '../../lib/format'
-import { sb, q } from '../../lib/supabase'
+import { rpc, sb, q } from '../../lib/supabase'
 
 const MIN_PASSWORD = 8
 
@@ -33,7 +33,7 @@ async function callAdmin(body: Record<string, any>) {
 export default function Users() {
   const { isAdmin, allProjects, session } = useApp()
   const { reload: reloadLk } = useLookups()
-  const { message } = AntApp.useApp()
+  const { message, modal } = AntApp.useApp()
   const [users, setUsers] = useState<any[]>([])
   const [perms, setPerms] = useState<any[]>([])
   const [ups, setUps] = useState<any[]>([])
@@ -42,12 +42,19 @@ export default function Users() {
   const [resetting, setResetting] = useState<any>(null)
   const [sel, setSel] = useState<any>(null)
   const load = async () => {
-    const [u, pm, up] = await Promise.all([q(sb.from('profiles').select('*').order('created_at')), q(sb.from('user_perms').select('*')), q(sb.from('user_projects').select('*'))])
+    const [u, pm, up] = await Promise.all([q(sb.from('profiles').select('*').is('deleted_at', null).order('created_at')), q(sb.from('user_perms').select('*')), q(sb.from('user_projects').select('*'))])
     setUsers(u); setPerms(pm); setUps(up)
   }
   useEffect(() => { load().catch((e) => message.error(e.message)) }, [])
   const patch = async (id: string, p: any) => { try { await q(sb.from('profiles').update(p).eq('id', id)); await load(); reloadLk() } catch (e: any) { message.error(e.message) } }
-  // v3.0 phím tắt: ↑ ↓ chọn · Enter / F2 phân quyền · F4 tạo tài khoản
+  // v3.3: xóa tài khoản – mất đăng nhập và quyền; tên vẫn còn trên phiếu cũ, Nhật ký
+  const isMe = (u: any) => u?.id === session?.user.id
+  const askDel = (u: any) => modal.confirm({
+    title: `Xóa tài khoản ${u.full_name || u.email}?`, okText: 'Xóa', okButtonProps: { danger: true }, cancelText: 'Thôi',
+    content: `${u.email} không đăng nhập được nữa, mọi quyền bị gỡ. Tên vẫn còn trên phiếu cũ và Nhật ký. Muốn dùng lại thì tạo tài khoản mới. Chỉ tạm nghỉ thì tắt Hoạt động là đủ.`,
+    onOk: async () => { try { await rpc('user_delete', { p_id: u.id }); setSel(null); await load(); reloadLk(); message.success('Đã xóa tài khoản') } catch (e: any) { message.error(e.message) } },
+  })
+  // v3.0 phím tắt: ↑ ↓ chọn · Enter / F2 phân quyền · F4 tạo tài khoản · F8 xóa (v3.3)
   useRowKeys(users, sel?.id, { select: setSel, open: setEdit })
   if (!isAdmin) return null
   return (
@@ -60,9 +67,9 @@ export default function Users() {
         { k: 'F3', disabled: true, hint: 'Dùng trong hộp phân quyền (nút Lưu)' },
         { k: 'F4', run: () => setCreating(true), primary: true, label: 'Tạo tài khoản' },
         { k: 'F5', disabled: true, hint: 'Danh sách ngắn, không cần lọc' },
-        { k: 'F8', disabled: true, hint: 'Không xóa người dùng: tắt Hoạt động để khóa (giữ tên trên phiếu cũ)' },
+        { k: 'F8', run: sel && !isMe(sel) && (() => askDel(sel)), danger: true, label: 'Xóa tài khoản', hint: sel ? (isMe(sel) ? 'Không tự xóa tài khoản của mình' : 'Xóa tài khoản đang chọn') : 'Chọn một người trước (bấm vào dòng hoặc ↑ ↓)' },
       ]} />
-      <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Quản trị tạo tài khoản và tích quyền ở đây, rồi gửi email + mật khẩu tạm cho người dùng. Người nghỉ việc thì khóa, không xóa, để giữ tên trên phiếu cũ." />
+      <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Quản trị tạo tài khoản và tích quyền ở đây, rồi gửi email + mật khẩu tạm cho người dùng. Người nghỉ việc: F8 xóa tài khoản (tên vẫn còn trên phiếu cũ). Chỉ tạm nghỉ: tắt Hoạt động." />
       <Table rowKey="id" size="small" dataSource={users} pagination={false} scroll={{ x: true }}
         onRow={(u: any) => ({ onClick: () => setSel(u), onDoubleClick: () => setEdit(u), style: { cursor: 'pointer', background: u.id === sel?.id ? ROW_SELECTED_BG : undefined } })} columns={[
         { title: 'Họ tên', dataIndex: 'full_name', render: (v, u) => <>{v}{u.must_change_password && <Tag color="orange" style={{ marginLeft: 6 }}>Chưa đổi mật khẩu tạm</Tag>}</> },
@@ -75,6 +82,7 @@ export default function Users() {
         { title: '', render: (_, u) => <Space size={4}>
           <Button size="small" onClick={() => setEdit(u)}>Phân quyền</Button>
           {u.id !== session?.user.id && <Button size="small" onClick={() => setResetting(u)}>Đặt lại mật khẩu</Button>}
+          {!isMe(u) && <Button size="small" danger onClick={() => askDel(u)}>Xóa</Button>}
         </Space> },
       ]} />
       <RowKeyHint />
