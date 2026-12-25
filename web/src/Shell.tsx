@@ -33,6 +33,7 @@ import OpeningBalances from './pages/system/OpeningBalances'
 import Numbering from './pages/system/Numbering'
 import Locks from './pages/system/Locks'
 import AuditLog from './pages/system/AuditLog'
+import Backup from './pages/system/Backup'
 import PrintPage from './pages/print/PrintPage'
 import ProgressUpdate from './pages/progress/ProgressUpdate'
 import ProgressReport from './pages/reports/ProgressReport'
@@ -89,13 +90,14 @@ function MainLayout() {
       { key: '/reports/progress', label: 'Tiến độ thi công' },
       perm('cash', 'view') && { key: '/reports/cash', label: 'Sổ quỹ & chi phí' },
     ].filter(Boolean) },
-    (isAdmin || perm('lock', 'view') || perm('system', 'view')) && { key: 'sys', icon: <SettingOutlined />, label: 'Hệ thống', children: [
+    { key: 'sys', icon: <SettingOutlined />, label: 'Hệ thống', children: [
       isAdmin && { key: '/system/users', label: 'Người dùng & phân quyền' },
-      { key: '/system/years', label: 'Năm tài chính' },
+      (isAdmin || perm('lock', 'view') || perm('system', 'view')) && { key: '/system/years', label: 'Năm tài chính' },
       (isAdmin || perm('system', 'view')) && { key: '/system/opening', label: 'Số dư đầu kỳ' },
       perm('system', 'view') && { key: '/system/numbering', label: 'Đánh số phiếu' },
       perm('lock', 'view') && { key: '/system/locks', label: 'Khóa sổ' },
       perm('system', 'view') && { key: '/system/log', label: 'Nhật ký' },
+      { key: '/system/backup', label: 'Sao lưu về PC' },
     ].filter(Boolean) },
   ].filter(Boolean)
 
@@ -150,6 +152,7 @@ function MainLayout() {
               <Route path="/system/years" element={<FiscalYears />} />
               <Route path="/system/opening" element={<OpeningBalances />} />
               <Route path="/system/log" element={<AuditLog />} />
+              <Route path="/system/backup" element={<Backup />} />
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>
           )}

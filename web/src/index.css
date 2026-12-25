@@ -40,3 +40,5 @@ body { background: #f5f6f8; font-family: -apple-system, 'Segoe UI', Roboto, Aria
 @media (max-width: 991px) { .hotkey-bar .kbd { display: none; } }
 .ghi-mode { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
 .voucher-form .ant-form-item { margin-bottom: 10px; }
+/* v3.2: bảng tích sẵn mọi dòng (Sao lưu) – nền dòng tích nhạt để đọc được chữ */
+.soft-select .ant-table-tbody > tr.ant-table-row-selected > td { background: #f2f8f4 !important; }

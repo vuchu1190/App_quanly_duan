@@ -4,6 +4,7 @@ import { Card, Col, List, Progress, Row, Statistic, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { useApp, useLookups } from '../context'
 import { NoProject, StatusTag } from '../components'
+import { BackupReminder } from './system/Backup'
 import { STOCK_TYPES, ASSET_TYPES, CASH_TYPES } from '../lib/constants'
 import { fmtDate, fmtMoney, fmtPct, fmtQty } from '../lib/format'
 import { fetchAll, sb, q } from '../lib/supabase'
@@ -60,6 +61,7 @@ export default function Dashboard() {
   const myPending = approver ? d.pending : d.pending.filter((x: any) => x.created_by === session!.user.id)
   return (
     <div>
+      <BackupReminder />
       <Typography.Title level={4} style={{ marginTop: 0 }}>{project.name}</Typography.Title>
       <Row gutter={[12, 12]}>
         <Col xs={12} md={8} xl={4}><Card size="small" hoverable onClick={() => nav('/reports/supply')}><Statistic title="% cấp vật tư (VT chính, m²)" value={fmtPct(d.supplyPct)} /></Card></Col>

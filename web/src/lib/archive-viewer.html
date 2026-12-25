@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hồ sơ dự án</title>
+<style>
+:root { --g: #2f6b3c; --line: #e3e8e4; --mut: #5b665e; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; background: #f5f6f8; color: #1f2621; }
+header { background: #fff; border-bottom: 3px solid var(--g); padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+h1 { font-size: 18px; margin: 0; flex: 1; min-width: 240px; } .mut { color: var(--mut); font-size: 13px; }
+a { color: var(--g); } main { padding: 12px 16px; } nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+button, input, select { font: inherit; padding: 5px 10px; border: 1px solid #cfd8d2; border-radius: 4px; background: #fff; color: inherit; }
+button { cursor: pointer; } button:focus-visible, input:focus-visible, select:focus-visible, tr:focus-visible { outline: 2px solid var(--g); outline-offset: 1px; }
+nav button[aria-pressed=true] { background: var(--g); border-color: var(--g); color: #fff; }
+.warn { background: #fff7e0; border: 1px solid #efd58a; border-radius: 6px; padding: 8px 12px; margin-bottom: 12px; }
+.cards { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; } .cards div { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; } .cards b { display: block; font-size: 18px; }
+.panel { background: #fff; border-radius: 6px; padding: 12px; } .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; } #q { width: 320px; max-width: 100%; }
+.scroll { overflow-x: auto; } table { border-collapse: collapse; width: 100%; } th, td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; } th { background: #fafbfa; white-space: nowrap; }
+.r { text-align: right; white-space: nowrap; } .d { white-space: nowrap; } tr.open { cursor: pointer; } tr.open:hover { background: #eef6f0; } td { overflow-wrap: anywhere; min-width: 50px; }
+dialog { border: 0; border-radius: 8px; padding: 0; width: min(1000px, 94vw); max-height: 92vh; } dialog::backdrop { background: rgba(0,0,0,.45); }
+.dh { display: flex; gap: 8px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: #fff; } .dh h2 { font-size: 16px; margin: 0; flex: 1; } .db { padding: 12px 16px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 12px; } dt { color: var(--mut); } dd { margin: 0; overflow-wrap: anywhere; }
+.imgs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .imgs img { width: 150px; height: 150px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); display: block; } .miss { width: 150px; height: 150px; border: 1px dashed #c99; border-radius: 4px; display: grid; place-items: center; text-align: center; color: #a33; font-size: 12px; padding: 8px; }
+@media print { body > header, main { display: none; } dialog { position: static; max-height: none; width: 100%; } .dh button { display: none; } dialog::backdrop { background: #fff; } }
+</style>
+</head>
+<body>
+<header><h1 id="ten">Hồ sơ dự án</h1><span class="mut" id="meta"></span><a href="So_lieu.xlsx">Mở file Excel</a></header>
+<main><div id="note"></div><div class="cards" id="cards"></div><nav id="tabs"></nav>
+<div class="panel"><div class="filters"><input id="q" type="search" placeholder="Tìm số phiếu, vật tư, vị trí, tổ đội…" aria-label="Tìm"><select id="g" aria-label="Loại"></select><label class="mut">Từ <input id="from" type="date"></label><label class="mut">đến <input id="to" type="date"></label><span class="mut" id="n" aria-live="polite"></span></div>
+<div class="scroll"><table id="t"></table></div><p><button id="more">Xem thêm</button></p></div></main>
+<dialog id="dlg"><div class="dh"><h2 id="dt"></h2><button id="pr">In</button><button id="cl">Đóng (Esc)</button></div><div class="db" id="dbody"></div></dialog>
+<script src="du_lieu.js"></script>
+<script>
+(function () {
+  var A = window.HO_SO, $ = function (id) { return document.getElementById(id) }
+  if (!A) { $('note').className = 'warn'; $('note').textContent = 'Không đọc được file du_lieu.js. File này phải nằm cùng thư mục với Mo_ho_so.html (chép cả thư mục dự án, không chép riêng một file).'; return }
+  // Mọi dữ liệu hiện bằng textContent, không ghép HTML
+  function el(tag, text, cls) { var e = document.createElement(tag); if (text !== undefined && text !== null) e.textContent = text; if (cls) e.className = cls; return e }
+  var nq = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }), nm = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 })
+  function p2(n) { return String(n).padStart(2, '0') }
+  function f(v, k) {
+    if (v === null || v === undefined || v === '') return ''
+    if (k === 'date') return v.slice(8, 10) + '/' + v.slice(5, 7) + '/' + v.slice(0, 4)
+    if (k === 'dt') { var d = new Date(v); return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) }
+    if (k === 'money') return nm.format(v); if (k === 'qty') return nq.format(v); if (k === 'pct') return nq.format(v) + '%'
+    return String(v)
+  }
+  // Tìm không phân biệt hoa thường, có dấu hay không dấu
+  function norm(s) { return String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd') }
+  function cls(k) { return k === 'money' || k === 'qty' || k === 'pct' ? 'r' : k ? 'd' : '' }
+  function text(s, r) {
+    if (r._s) return r._s
+    var a = r.c.map(function (v, i) { return f(v, s.cols[i].k) })
+    ;(r.info || []).forEach(function (x) { a.push(x[1]) }); (r.lines || []).forEach(function (l) { l.forEach(function (v, i) { a.push(f(v, s.lineCols[i].k)) }) })
+    return (r._s = norm(a.join(' | ')))
+  }
+  function table(t, cols, rows, onOpen) {
+    t.textContent = ''; var h = t.createTHead().insertRow(); cols.forEach(function (c) { h.appendChild(el('th', c.t, cls(c.k))) }); add(t.createTBody(), cols, rows, onOpen)
+  }
+  function add(b, cols, rows, onOpen) {
+    rows.forEach(function (r) {
+      var tr = b.insertRow(); (r.c || r).forEach(function (v, i) { tr.appendChild(el('td', f(v, cols[i].k), cls(cols[i].k))) })
+      if (onOpen && (r.info || r.lines || (r.files || []).length)) { tr.className = 'open'; tr.tabIndex = 0; tr.onclick = function () { onOpen(r) }; tr.onkeydown = function (e) { if (e.key === 'Enter') onOpen(r) } }
+    })
+  }
+  var cur, list, shown, PAGE = 300
+  function detail(r) {
+    var s = cur, b = $('dbody'); b.textContent = ''; $('dt').textContent = s.title + ' · ' + f(r.c[0], s.cols[0].k)
+    var dl = el('dl'); r.c.forEach(function (v, i) { if (v !== null && v !== '') { dl.appendChild(el('dt', s.cols[i].t)); dl.appendChild(el('dd', f(v, s.cols[i].k))) } })
+    ;(r.info || []).forEach(function (x) { dl.appendChild(el('dt', x[0])); dl.appendChild(el('dd', x[1])) }); b.appendChild(dl)
+    if (r.lines && r.lines.length) { var w = el('div', null, 'scroll'), t = el('table'); table(t, s.lineCols, r.lines); w.appendChild(t); b.appendChild(w) }
+    if ((r.files || []).length) {
+      var g = el('div', null, 'imgs')
+      r.files.forEach(function (n) {
+        if (A.missing.indexOf(n) >= 0) { g.appendChild(el('div', 'Ảnh / file không tải được khi sao lưu', 'miss')); return }
+        var a = el('a'); a.href = 'Anh/' + encodeURIComponent(n); a.target = '_blank'
+        if (/\.(jpe?g|png|webp|gif)$/i.test(n)) { var i = el('img'); i.loading = 'lazy'; i.alt = 'Ảnh đính kèm'; i.src = a.href; a.appendChild(i) } else a.textContent = 'File đính kèm: ' + n
+        g.appendChild(a)
+      }); b.appendChild(g)
+    }
+    $('dlg').showModal()
+  }
+  function more() { add($('t').tBodies[0], cur.cols, list.slice(shown, shown + PAGE), detail); shown = Math.min(list.length, shown + PAGE); $('more').hidden = shown >= list.length; $('n').textContent = nq.format(list.length) + ' dòng' + (shown < list.length ? ', đang hiện ' + nq.format(shown) : '') }
+  function draw() {
+    var words = norm($('q').value).split(/\s+/).filter(Boolean), g = $('g').value, a = $('from').value, z = $('to').value
+    list = cur.rows.filter(function (r) { return (!g || r.g === g) && (!a || (r.d && r.d >= a)) && (!z || (r.d && r.d <= z)) && words.every(function (w) { return text(cur, r).indexOf(w) >= 0 }) })
+    shown = 0; table($('t'), cur.cols, []); more()
+  }
+  function open(s) {
+    cur = s; Array.prototype.forEach.call($('tabs').children, function (b) { b.setAttribute('aria-pressed', b.dataset.k === s.key) })
+    var gs = []; s.rows.forEach(function (r) { if (r.g && gs.indexOf(r.g) < 0) gs.push(r.g) })
+    $('g').textContent = ''; $('g').appendChild(new Option('Tất cả loại', '')); gs.sort().forEach(function (x) { $('g').appendChild(new Option(x, x)) }); $('g').hidden = !gs.length
+    var dated = s.rows.some(function (r) { return r.d }); $('from').parentNode.hidden = $('to').parentNode.hidden = !dated; if (!dated) $('from').value = $('to').value = ''
+    draw()
+  }
+  document.title = A.project.code + ' – Hồ sơ dự án'; $('ten').textContent = A.project.code + ' – ' + A.project.name
+  $('meta').textContent = 'Sao lưu ' + A.at + ' · ' + A.by + ' · app ' + A.app + ' · chỉ đọc'
+  var notes = []; if (!A.full) notes.push('Bản một phần: chỉ gồm các phân hệ người sao lưu được xem.'); if (A.missing.length) notes.push('Có ' + A.missing.length + ' ảnh / file không tải được khi sao lưu.')
+  if (notes.length) { $('note').className = 'warn'; $('note').textContent = notes.join(' ') }
+  A.summary.forEach(function (x) { var d = el('div', x[0], 'mut'); d.insertBefore(el('b', x[1]), d.firstChild); $('cards').appendChild(d) })
+  A.sections.forEach(function (s) { var b = el('button', s.title + ' (' + nq.format(s.rows.length) + ')'); b.dataset.k = s.key; b.onclick = function () { open(s) }; $('tabs').appendChild(b) })
+  ;['q', 'g', 'from', 'to'].forEach(function (id) { $(id).oninput = draw }); $('more').onclick = more
+  $('cl').onclick = function () { $('dlg').close() }; $('pr').onclick = function () { window.print() }
+  open(A.sections[0])
+})()
+</script>
+</body>
+</html>

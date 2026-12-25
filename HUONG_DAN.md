@@ -9,7 +9,7 @@ App gồm 2 phần, giống một cửa hàng: **Supabase** là cái kho (lưu d
    - Database password: đặt mật khẩu mạnh và cất giữ (app không cần, chỉ để quản trị).
 2. Đợi dự án tạo xong, vào **SQL Editor → New query**:
    - Mở file `supabase/migrations/001_schema.sql`, copy toàn bộ, dán vào, bấm **Run**.
-   - Làm tương tự lần lượt với `002_storage.sql`, `003_images_optional.sql`, `004_progress.sql`, `005_admin_users.sql`, `006_voucher_delete.sql`, `007_zone_tree.sql`, `008_drop_drawings.sql`, `009_voucher_rules.sql`, `010_permissions.sql`, `011_numbering.sql`, `012_no_approval.sql`, `013_asset_register.sql`, `014_catalog_delete.sql`. Mỗi file chỉ chạy **một lần**.
+   - Làm tương tự lần lượt với `002_storage.sql`, `003_images_optional.sql`, `004_progress.sql`, `005_admin_users.sql`, `006_voucher_delete.sql`, `007_zone_tree.sql`, `008_drop_drawings.sql`, `009_voucher_rules.sql`, `010_permissions.sql`, `011_numbering.sql`, `012_no_approval.sql`, `013_asset_register.sql`, `014_catalog_delete.sql`, `015_edit_posted.sql`, `016_fiscal_year.sql`, `017_delete_posted.sql`, `018_backup.sql`. Mỗi file chỉ chạy **một lần**.
 3. Vào **Project Settings → API** (hoặc **Connect**), copy 2 giá trị:
    - `Project URL` (dạng `https://xxxx.supabase.co`)
    - `anon public` key (chuỗi dài bắt đầu bằng `eyJ...` hoặc `sb_publishable_...`). Khóa này được phép nằm trong web; dữ liệu đã được khóa theo quyền ở cơ sở dữ liệu.
@@ -132,6 +132,16 @@ Trên laptop có phím Fn: bấm Fn + F1… nếu máy không nhận. Trên đi�
 - **Số dư tự chuyển sang năm sau**: tồn kho, tồn quỹ cộng dồn từ phiếu đầu tiên, nên tồn đầu năm 2027 luôn đúng bằng tồn cuối năm 2026, kể cả khi sửa lại phiếu năm 2026. Không chép phiếu, không phải bấm lại. Ví dụ 31/12/2026 kho còn 45 m² Volakas, quỹ 3.200.000 đ → báo cáo tháng 01/2027 có tồn đầu kỳ 45 m², 3.200.000 đ. Thẻ tài sản, PO dở dang, danh mục dùng chung mọi năm (PO cấp 60% năm 2026 vẫn nhận tiếp năm 2027, % cấp cộng dồn).
 - **Chuyển năm** (F10 ở màn Năm tài chính): tạo năm sau (nếu chưa có) + khóa sổ 12 tháng năm đang chọn của mọi dự án. Năm còn phiếu Nháp thì phải ghi sổ hoặc xóa trước. Cần sửa lại tháng nào thì mở khóa ở **Khóa sổ** (ghi lý do), sửa xong khóa lại.
 
+## 4f. Sao lưu về PC (từ v3.2)
+
+- **Hệ thống → Sao lưu về PC**: mọi tài khoản dùng được, trên **máy tính, bằng Chrome hoặc Edge** (điện thoại không ghi được vào thư mục). F5 chọn thư mục (chọn một lần, trình duyệt nhớ), tích dự án, **F10** sao lưu.
+- Mỗi người chỉ sao lưu được dự án mình làm việc và phân hệ có tích **Xem**. **Bản đủ** = có Xem ở PO, Phiếu kho, CCDC & Tài sản, Quỹ, Tiến độ, Hệ thống; thiếu một phân hệ là **bản một phần**, lưu ở thư mục riêng `<mã dự án>_<tên đăng nhập>` để không ghi đè bản đủ.
+- Thư mục mỗi dự án, ví dụ `TS-Mas-004`: **`Mo_ho_so.html`** (bấm đúp để xem, không cần mạng: tìm, lọc, xem ảnh, in), `So_lieu.xlsx`, `Anh`, `Ban_cu` (dữ liệu gốc từng ngày, giữ 30 ngày có sao lưu gần nhất). Muốn chép đi nơi khác thì chép **cả thư mục dự án**.
+- Lần sau chỉ tải ảnh mới. Ảnh đã về PC không bị xóa, kể cả khi trên web đã xóa. Ví dụ hôm qua có 1.240 ảnh, hôm nay thêm 24 ảnh thì chỉ tải 24.
+- Tải xong, cơ sở dữ liệu **đối chiếu số dòng từng loại** với web; lệch thì không ghi nhận. Mỗi lần sao lưu có trong Nhật ký (ai, lúc nào).
+- **Nhắc hằng ngày**: Quản trị thấy thanh vàng ở Tổng quan nếu hôm nay còn dự án đang chạy chưa có bản đủ (bản đủ của ai cũng tính). Đây là nhắc, không tự chạy.
+- Bản trên PC chỉ để đọc, chưa có nút đưa dữ liệu ngược lên web. Không gồm mật khẩu tài khoản. Hồ sơ có thể có số liệu quỹ: để ở máy có mật khẩu và chép thêm một bản sang ổ khác.
+
 ## 5. Kiểm tra quy tắc không cần Supabase
 
 ```powershell
@@ -180,3 +190,4 @@ Bản v2.0–v2.2 có lịch sử git riêng (trước khi đưa code lên GitHu
 | v3.0 | 14/12/2026 | Gộp v2.6 – v2.8. **Chế độ Xem / Sửa** cho mọi phiếu (kho, quỹ, bàn giao TS/CCDC), thẻ tài sản, PO, Danh mục vật tư, Dự án – vị trí – hạng mục, Danh mục khác: F2 sửa thẳng cả phiếu đã ghi sổ, F3 ghi theo nút chọn Ghi sổ / Nháp rồi về Xem, **Esc** thoát (đang sửa có thay đổi thì hỏi); bỏ nút Bỏ ghi sổ, Hủy phiếu; quỹ được phép âm (cảnh báo); không đổi ngày phiếu sang năm khác (migration 015). **Năm tài chính**: ô chọn năm, tạo / xóa năm, chuyển năm (tạo năm sau + khóa sổ năm cũ), số dư tự chuyển; **Số dư đầu kỳ** (tồn kho, quỹ, tài sản) cho người có Sửa ở Hệ thống; phiếu quỹ loại Số dư đầu kỳ (migration 016). Phím F1–F8 ở mọi menu: báo cáo, Nhật ký, Tiến độ, Người dùng Bổ sung 16/12/2026: mẫu Excel PO / phiếu kho / phiếu thu chi đổi cột "Mã phân khu" thành "Mã vị trí" (đủ 8 cấp), thêm sheet tra mã vị trí – hạng mục, dòng ví dụ PO lấy mã thật của dự án |
 | v3.0.1 | 18/12/2026 | F2 ở danh sách (phiếu kho, quỹ, bàn giao, PO, Sổ tài sản, Số dư đầu kỳ) mở thẳng phiếu ở chế độ Sửa, không phải bấm F2 lần nữa; sửa lỗi mở phiếu Quỹ tiền mặt bị trắng trang |
 | v3.1 | 18/12/2026 | Quỹ tiền mặt và Phiếu bàn giao TS, CCDC: tích chọn mọi phiếu, **F8 xóa nhiều** cả phiếu Đã ghi sổ (cần tích Xóa; quỹ: báo tồn quỹ trước / sau; bàn giao: thẻ trả về như trước phiếu, gộp thẻ con), **F2 Sửa (n)** hàng loạt (quỹ: Ngày, Người nộp / nhận, Lý do, Danh mục chi phí; bàn giao: Người nhận, Ngày giờ bàn giao, Diễn giải) (migration 017) |
+| v3.2 | 25/12/2026 | **Sao lưu về PC** (mục 4f): mọi tài khoản sao lưu dự án mình làm việc theo quyền Xem; bản đọc `Mo_ho_so.html` không cần mạng + Excel + ảnh, chỉ tải ảnh mới, đối chiếu với web; Quản trị được nhắc hằng ngày ở Tổng quan; Nhật ký ghi thêm dự án của từng dòng (migration 018) |

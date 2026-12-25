@@ -733,5 +733,40 @@ await ok('Sửa nhiều phiếu (v3.1): gửi riêng Lý do + Danh mục, phiế
   eq(x.reason, 'Tiền điện tháng 12', 'lý do'); eq(Number(x.amount), 2e6, 'số tiền'); eq(x.no, no, 'số'); eq(x.d, '2026-12-16', 'ngày'); eq(x.person, 'Chu Văn Vũ', 'người nhận giữ nguyên')
   eq(await fund(), b, 'quỹ không đổi')
 })
+console.log('Sao lưu về PC (v3.2, migration 018)')
+const oldLog = (await db.query(`select count(*) n from audit_log where table_name in ('stock_vouchers','cash_vouchers','pos')`)).rows[0].n
+await db.exec(readFileSync(new URL('../migrations/018_backup.sql', import.meta.url), 'utf8'))
+await ok('Nhật ký cũ được điền dự án: phiếu kho, PO, quỹ và dòng phiếu', async () => {
+  if (!Number(oldLog)) throw new Error('không có Nhật ký cũ để thử')
+  eq((await db.query(`select count(*) n from audit_log where table_name in ('stock_vouchers','cash_vouchers','pos','stock_lines','po_lines','zones','work_items') and project_id is null`)).rows[0].n, 0, 'dòng thiếu dự án')
+})
+await ok('Xóa phiếu kho: Nhật ký của phiếu và của dòng đều ghi đúng dự án', async () => {
+  const r = await vs('admin', 'stock', null, { project_id: P, type: 'DK', date: '2026-12-10', warehouse_id: await WH() }, [{ item_id: VT, qty: 3 }], false)
+  await as('admin', 'delete from stock_vouchers where id=$1', [r.id])
+  const x = (await db.query(`select table_name t, project_id p from audit_log where action='delete' and (record_id=$1 or old_data->>'voucher_id'=$1)`, [r.id])).rows
+  eq(x.length, 2, 'phiếu + dòng'); x.forEach((y) => eq(y.p, P, y.t))
+})
+const cnt = async (u, p = P) => (await one(u, 'select project_counts($1) c', [p])).c
+const rec = (u, c, p = P) => one(u, 'select * from backup_record($1,$2,5,0)', [p, JSON.stringify(c)])
+await ok('Số đếm khớp với dữ liệu người sao lưu đọc được', async () => {
+  const c = await cnt('admin')
+  eq(c.stock_vouchers, (await one('admin', 'select count(*) n from stock_vouchers where project_id=$1', [P])).n, 'phiếu kho')
+  eq(c.stock_lines, (await one('admin', 'select count(*) n from stock_lines l join stock_vouchers v on v.id=l.voucher_id where v.project_id=$1', [P])).n, 'dòng phiếu')
+  eq(c.audit_log, (await one('admin', 'select count(*) n from audit_log where project_id=$1', [P])).n, 'nhật ký')
+})
+await ok('Quản trị sao lưu: bản đủ, có trong Nhật ký', async () => {
+  const b = await rec('admin', await cnt('admin')); eq(b.is_full, true, 'đủ'); eq(b.created_by, U.admin, 'người sao lưu')
+  eq((await one('admin', `select count(*) n from audit_log where table_name='backup_log' and record_id=$1`, [String(b.id)])).n, 1, 'nhật ký')
+})
+await ok('CBKT không có Xem Quỹ: sao lưu được, bản một phần, không lộ số phiếu quỹ', async () => {
+  await db.query(`delete from user_perms where user_id=$1 and module='cash'`, [U.cbkt])
+  const c = await cnt('cbkt'); eq('cash_vouchers' in c, false, 'không có quỹ')
+  eq((await rec('cbkt', c)).is_full, false, 'một phần')
+})
+await throws('Bản trên PC thiếu phiếu: không ghi nhận', async () => { const c = await cnt('admin'); await rec('admin', { ...c, stock_vouchers: c.stock_vouchers - 1 }) }, /chưa khớp/)
+await throws('Bản trên PC thiếu hẳn một phần: không ghi nhận', async () => { const c = await cnt('admin'); delete c.zones; await rec('admin', c) }, /chưa khớp/)
+await throws('Người ngoài dự án: không sao lưu được', () => cnt('out'), /không làm việc/)
+await throws('Không ghi thẳng vào lịch sử sao lưu', () => as('admin', `insert into backup_log(project_id,is_full,counts,files) values ($1,true,'{}',0)`, [P]), /row-level security/)
+await ok('Người ngoài dự án không thấy lịch sử sao lưu', async () => eq((await one('out', 'select count(*) n from backup_log')).n, 0, 'số dòng'))
 console.log(`\n${pass} đạt, ${fail} lỗi`)
 process.exit(fail ? 1 : 0)
