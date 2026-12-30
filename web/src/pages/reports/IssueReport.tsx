@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { App as AntApp, DatePicker, Select } from 'antd'
+import { useMemo, useState } from 'react'
+import { DatePicker, Select } from 'antd'
 import dayjs from 'dayjs'
 import { ReportKeys } from '../../hotkeys'
 import { useApp, useLookups, useYearRange } from '../../context'
@@ -7,6 +7,7 @@ import { DataTable, ExcelButton, ItemSelect, LevelSelect, NoProject, PageHeader,
 import { fmtQty, toISO } from '../../lib/format'
 import { rollup } from '../../lib/tree'
 import { fetchAll, sb } from '../../lib/supabase'
+import { useLoad } from '../../lib/load'
 
 // Xuất thi công theo vị trí nhiều cấp → hạng mục → vật tư (thực xuất = xuất − trả lại).
 // Gộp từ cấp hạng mục trở lên: chỉ cộng vật tư chính m²; đang lọc một vật tư thì cộng vật tư đó.
@@ -14,7 +15,6 @@ export default function IssueReport() {
   const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
   const { projectId, project } = useApp()
   const { itemById, unitName, wiById, crews, units, tree } = useLookups()
-  const { message } = AntApp.useApp()
   // v3.0: lọc trong năm tài chính đang chọn (năm khác: cả năm)
   const [range, setRange, outYear] = useYearRange(() => [dayjs().startOf('month'), dayjs()])
   const [zone, setZone] = useState<string>()
@@ -24,14 +24,11 @@ export default function IssueReport() {
   const [moves, setMoves] = useState<any[]>([])
   const [level, setLevel] = useLevel('issue', (D) => D)
 
-  useEffect(() => {
-    if (!projectId) return
-    fetchAll(() => {
-      let x = sb.from('stock_moves').select('*').eq('project_id', projectId).in('type', ['XK', 'TL'])
+  const load = useLoad(projectId && (() => fetchAll(() => {
+      let x = sb.from('stock_moves').select('*').eq('project_id', projectId).in('type', ['XK', 'TL']).order('line_id')
       if (range?.[0]) x = x.gte('date', toISO(range[0])).lte('date', toISO(range[1]))
       return x
-    }).then(setMoves).catch((e) => message.error(e.message))
-  }, [projectId, range])
+    })), [projectId, range], setMoves)
 
   const m2 = units.find((u) => u.code === 'm2')?.id
   const { cols, xcols, D, unitOf } = useLevelColumns(level)
@@ -61,7 +58,7 @@ export default function IssueReport() {
         {item && <a onClick={() => setItem(undefined)}>Bỏ lọc vật tư</a>}
         <LevelSelect id="issue" value={level} onChange={setLevel} />
       </div>}
-      <DataTable id="issue" rowKey="key" size="small" dataSource={rows} pagination={{ pageSize: 100, hideOnSinglePage: true }}
+      <DataTable id="issue" load={load} rowKey="key" size="small" dataSource={rows} pagination={{ pageSize: 100, hideOnSinglePage: true }}
         columns={[
           ...cols,
           { title: 'ĐVT', dataIndex: 'unit', width: level > D ? 70 : 120 },

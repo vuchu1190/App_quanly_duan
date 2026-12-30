@@ -15,6 +15,7 @@ import { lineSupply } from '../../lib/po'
 import { useRecent } from '../../lib/recent'
 import { CatalogSelect } from '../../quickadd'
 import { clearDraft, draftKey, useDraft } from '../../lib/draft'
+import { optFilter } from '../../lib/text'
 
 let tmp = 0
 const blank = (prev?: any) => ({ key: 'n' + ++tmp, item_id: undefined, qty: undefined, po_line_id: undefined, zone_id: prev?.zone_id, work_item_id: prev?.work_item_id, note: '' })
@@ -210,7 +211,7 @@ export default function StockForm() {
   const cols: any[] = [
     { title: '#', key: 'no', width: 40, render: (_: any, __: any, i: number) => i + 1 },
     type === 'NK' && { title: 'Dòng PO', mOrder: 1, width: 320, render: (_: any, l: any) => (
-      <Select showSearch allowClear optionFilterProp="label" value={l.po_line_id} disabled={dis || !poId} style={{ width: 320 }} placeholder={poId ? 'Chọn dòng PO' : 'Không theo PO'}
+      <Select showSearch allowClear filterOption={optFilter} value={l.po_line_id} disabled={dis || !poId} style={{ width: 320 }} placeholder={poId ? 'Chọn dòng PO' : 'Không theo PO'}
         options={poLines.filter((p) => p.po_id === poId).map((p) => ({ value: p.id, label: plLabel(p) }))}
         onChange={(pid) => { const p = pid && plById.get(pid); setLine(l.key, p ? { po_line_id: pid, item_id: p.item_id, zone_id: p.zone_id, work_item_id: p.work_item_id } : { po_line_id: undefined, zone_id: undefined, work_item_id: undefined }) }} />) },
     { title: 'Vật tư', mOrder: 2, width: 260, render: (_: any, l: any) => <ItemSelect kinds={['VT']} value={l.item_id} disabled={dis || (type === 'NK' && !!l.po_line_id)} style={{ width: 260 }}
@@ -223,7 +224,7 @@ export default function StockForm() {
     } },
     { title: 'Số lượng', mTitle: (l: any) => `Số lượng${l.item_id ? ` (${unitName(itemById(l.item_id)?.unit_id)})` : ''}`, mOrder: 4, mHalf: true, width: 130, render: (_: any, l: any) => <NumInput value={l.qty} min={0} disabled={dis} onChange={(val) => setLine(l.key, { qty: val })} style={{ width: 120 }} /> },
     type === 'TT' && { mOrder: 7, title: 'Dòng PO (trừ % cấp, không bắt buộc)', width: 300, render: (_: any, l: any) => (
-      <Select showSearch allowClear optionFilterProp="label" value={l.po_line_id} disabled={dis || !l.item_id} style={{ width: 300 }} placeholder="Chọn dòng PO"
+      <Select showSearch allowClear filterOption={optFilter} value={l.po_line_id} disabled={dis || !l.item_id} style={{ width: 300 }} placeholder="Chọn dòng PO"
         options={poLines.filter((p) => p.item_id === l.item_id && Number(p.supplied) > 0).map((p) => ({ value: p.id, label: plLabel(p) }))}
         onChange={(pid) => setLine(l.key, { po_line_id: pid })} />) },
     type === 'TL' && { title: 'Tổ đội còn giữ', mOrder: 6, mHalf: true, align: 'right', render: (_: any, l: any) => (crewId && l.item_id && l.work_item_id ? fmtQty(received(l)) : '') },
@@ -253,7 +254,7 @@ export default function StockForm() {
         <Row gutter={12}>
           <Col xs={12} md={4}><Form.Item name="date" label="Ngày" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={outsideYear(v ? dayjs(v.date).year() : year)} /></Form.Item></Col>
           {type === 'NK' && <Col xs={24} md={8}><Form.Item name="po_id" label="PO (không bắt buộc)">
-            <Select showSearch allowClear optionFilterProp="label" placeholder="Không theo PO" options={pos.map((p) => ({ value: p.id, label: `${p.no} – ${p.basis}` }))}
+            <Select showSearch allowClear filterOption={optFilter} placeholder="Không theo PO" options={pos.map((p) => ({ value: p.id, label: `${p.no} – ${p.basis}` }))}
               onChange={(val) => { if (val && !lines.some((l) => l.item_id)) fillFromPo(val); else setLines((ls) => ls.map((l) => ({ ...l, po_line_id: undefined }))) }} />
           </Form.Item></Col>}
           {type === 'NK' && <Col xs={12} md={4}><Form.Item name="central_no" label="Số phiếu xuất Tổng kho"><Input /></Form.Item></Col>}

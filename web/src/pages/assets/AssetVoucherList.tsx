@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { App as AntApp, AutoComplete, Button, DatePicker, Input, Select, Typography } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
@@ -11,6 +11,8 @@ import { ASSET_TYPES, STATUS } from '../../lib/constants'
 import { fmtDate, fmtDateTime, toISO } from '../../lib/format'
 import { sb, fetchAll } from '../../lib/supabase'
 import { assetDeleteOptions, assetLinesForSave, holderOptions } from '../../lib/asset'
+import { useLoad } from '../../lib/load'
+import { optFilter } from '../../lib/text'
 
 export default function AssetVoucherList() {
   const { projectId, perm, allProjects, year } = useApp()
@@ -27,14 +29,11 @@ export default function AssetVoucherList() {
   const [showFilter, setShowFilter] = useState(false)
   const [editRows, setEditRows] = useState<any[] | null>(null)
 
-  useEffect(() => {
-    if (!projectId) return
-    fetchAll(() => {
+  const load = useLoad(projectId && (() => fetchAll(() => {
       let qq = sb.from('asset_vouchers').select('*, asset_voucher_lines(id)').eq('project_id', projectId).order('date', { ascending: false }).order('no', { ascending: false }).order('id')
       if (range?.[0]) qq = qq.gte('date', toISO(range[0])).lte('date', toISO(range[1]))
       return qq
-    }).then(setRows).catch((e) => message.error(e.message))
-  }, [projectId, range, tick])
+    })), [projectId, range, tick], setRows)
 
   const pname = (id: string) => allProjects.find((p) => p.id === id)?.name
   const data = useMemo(() => rows.filter((r) => (!type || r.type === type) && (!status || r.status === status)).map((r) => ({
@@ -77,7 +76,7 @@ export default function AssetVoucherList() {
         <Select allowClear placeholder="Loại phiếu" style={{ width: 170 }} value={type} onChange={setType} options={Object.entries(ASSET_TYPES).map(([value, t]) => ({ value, label: t.label }))} />
         <Select allowClear placeholder="Trạng thái" style={{ width: 140 }} value={status} onChange={setStatus} options={Object.entries(STATUS).map(([value, s]) => ({ value, label: s.text }))} />
       </div> : <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>Kỳ {range?.[0] ? `${fmtDate(range[0])} – ${fmtDate(range[1])}` : 'tất cả'} · bấm F5 để lọc</Typography.Text>}
-      <DataTable id="asset-vouchers-1" rowKey="id" size="small" dataSource={data} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
+      <DataTable id="asset-vouchers-1" load={load} rowKey="id" size="small" dataSource={data} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
         onRow={(r) => ({ onClick: () => setSel(r), onDoubleClick: () => open(r), style: { cursor: 'pointer', background: r.id === sel?.id ? ROW_SELECTED_BG : undefined } })}
         columns={[
           { title: 'Số phiếu', dataIndex: 'no', render: (v, r) => <a onClick={() => nav('/assets/vouchers/' + r.id)}>{v}</a> },
@@ -92,7 +91,7 @@ export default function AssetVoucherList() {
         ]} />
       <RowKeyHint />
       {editRows && <BulkEditModal kind="asset" rows={editRows} linesOf={assetLinesForSave} onClose={(done) => { setEditRows(null); if (done) { bulk.clear(); setTick((x) => x + 1) } }} fields={[
-        { key: 'holder', label: 'Người nhận', input: <AutoComplete filterOption placeholder="Gõ tên để tìm" options={holderOptions(profiles, crews)} /> },
+        { key: 'holder', label: 'Người nhận', input: <AutoComplete filterOption={optFilter} placeholder="Gõ tên để tìm" options={holderOptions(profiles, crews)} /> },
         { key: 'handed_at', label: 'Ngày giờ bàn giao', toHeader: (v) => ({ handed_at: dayjs(v).toISOString(), date: toISO(v) }),
           input: <DatePicker showTime={{ format: 'HH:mm' }} format="DD/MM/YYYY HH:mm" style={{ width: '100%' }} disabledDate={outsideYear(year)} /> },
         { key: 'description', label: 'Diễn giải', input: <Input /> },

@@ -4,7 +4,7 @@ import { Alert, App as AntApp, Button, Checkbox, Form, Modal, Space, Table, Tag,
 import { CloudUploadOutlined, DeleteOutlined, DownloadOutlined, SendOutlined } from '@ant-design/icons'
 import { downloadTemplate, readRows } from './lib/importer'
 import type { Checked, ImportDef } from './lib/importer'
-import { q, rpc, sb } from './lib/supabase'
+import { q, rpc, sb, viError } from './lib/supabase'
 import { useApp } from './context'
 import { fmtDate } from './lib/format'
 
@@ -37,7 +37,7 @@ function ImportModal({ def, onClose }: { def: ImportDef; onClose: (done?: boolea
       // Một dòng của phiếu lỗi thì bỏ cả phiếu
       const badGroups = new Set(r.filter((x) => x.group && (x.err || x.skip)).map((x) => x.group))
       setRes(r.map((x) => (x.group && badGroups.has(x.group) && !x.err && !x.skip ? { ...x, err: 'Phiếu này có dòng lỗi, bỏ cả phiếu' } : x)))
-    } catch (e: any) { message.error('Không đọc được file: ' + e.message) } finally { setBusy(false) }
+    } catch (e: any) { message.error('Không đọc được file: ' + viError(e.message)) } finally { setBusy(false) }
   }
   const good = (res || []).filter((x) => !x.err && !x.skip)
   const bad = (res || []).filter((x) => x.err).length
@@ -59,7 +59,7 @@ function ImportModal({ def, onClose }: { def: ImportDef; onClose: (done?: boolea
         <Button type="primary" disabled={!good.length} loading={busy} onClick={commit}>Nhập {good.length} dòng hợp lệ</Button>
       </Space>}>
       <Space wrap style={{ marginBottom: 12 }}>
-        <Button icon={<DownloadOutlined />} onClick={() => downloadTemplate(def)}>Tải file mẫu</Button>
+        <Button icon={<DownloadOutlined />} onClick={() => downloadTemplate(def).catch((e) => message.error(viError(e.message)))}>Tải file mẫu</Button>
         <Upload accept=".xlsx,.xls,.csv" showUploadList={false} beforeUpload={(f) => { load(f); return false }}>
           <Button type="primary" ghost loading={busy}>Chọn file Excel</Button>
         </Upload>

@@ -8,6 +8,8 @@ import { useImports } from '../../imports'
 import { sb, q } from '../../lib/supabase'
 import { SMALL_CATALOGS } from '../../lib/constants'
 import { useSearchParams } from 'react-router-dom'
+import { hit } from '../../lib/text'
+import { useLeaveGuard } from '../../lib/leave'
 
 export default function SmallCatalogs() {
   const [tab, setTab] = useState(useSearchParams()[0].get('tab') || 'units')
@@ -31,10 +33,11 @@ function EditTable({ def }: { def: typeof SMALL_CATALOGS[number] }) {
   const [text, setText] = useState('')
   const [showFilter, setShowFilter] = useState(false)
   const leave = useConfirmLeave()
+  useLeaveGuard(!!editId && dirty)
   const imp = useImports()
-  const kw = text.trim().toLowerCase()
+  const kw = text.trim()
   const all: any[] = lk[def.data]
-  const rows = kw ? all.filter((r) => def.fields.some((f) => String(r[f.key] ?? '').toLowerCase().includes(kw))) : all
+  const rows = kw ? all.filter((r) => hit(kw, ...def.fields.map((f) => r[f.key]))) : all
   const canEditRows = isAdmin || (!def.adminOnly && perm('catalog', 'edit'))
   const canDel = isAdmin || (!def.adminOnly && perm('catalog', 'delete'))
   // v2.5: xóa mục chưa phát sinh (DB chặn mục đã có phiếu). Không còn công tắc Đang dùng.

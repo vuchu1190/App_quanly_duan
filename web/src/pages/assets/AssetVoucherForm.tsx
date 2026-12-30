@@ -13,6 +13,7 @@ import { useBulkDelete } from '../../importui'
 import { clearDraft, draftKey, useDraft } from '../../lib/draft'
 import { PopupFoot } from '../../quickadd'
 import { assetDeleteOptions, holderOptions } from '../../lib/asset'
+import { optFilter } from '../../lib/text'
 
 let tmp = 0
 const blank = (isNew = false) => ({ key: 'n' + ++tmp, asset_id: undefined as string | undefined, qty: undefined as number | undefined, mode: isNew ? 'new' : 'card', new_item_id: undefined, new_code: '', new_serial: '', new_qty: 1, new_value: undefined, condition: undefined, note: '' })
@@ -111,7 +112,7 @@ export default function AssetVoucherForm() {
       options={[{ value: 'new', label: 'Thẻ mới' }, { value: 'card', label: 'Thẻ đang đến' }]} /> },
     { title: 'Thẻ / danh mục', mOrder: 1, width: 320, render: (_: any, l: any) => l.mode === 'new'
       ? (posted && l.asset_id ? assets.find((a) => a.id === l.asset_id)?.code : <ItemSelect kinds={['CCDC', 'TS']} value={l.new_item_id} disabled={dis} style={{ width: 300 }} onChange={(val) => setLine(l.key, { new_item_id: val })} />)
-      : <Select showSearch optionFilterProp="label" value={l.asset_id} disabled={dis} style={{ width: 320 }} placeholder="Chọn thẻ"
+      : <Select showSearch filterOption={optFilter} value={l.asset_id} disabled={dis} style={{ width: 320 }} placeholder="Chọn thẻ"
           popupRender={(menu) => <PopupFoot menu={menu} can={isNew && type === 'GIAO' && canEditPerm} label="Tạo thẻ mới (phiếu này được giữ lại)" onAdd={() => nav('/assets/card/new?back=' + encodeURIComponent('/assets/vouchers/new?type=GIAO'))} />}
           options={cardOptions(l.asset_id)} onChange={(val) => setLine(l.key, { asset_id: val })} /> },
     type === 'NHAN' && { title: 'Mã thẻ (để trống: tự sinh)', render: (_: any, l: any) => l.mode === 'new' && <Input value={l.new_code} disabled={dis} onChange={(e) => setLine(l.key, { new_code: e.target.value })} style={{ width: 150 }} /> },
@@ -148,7 +149,7 @@ export default function AssetVoucherForm() {
           {type === 'NHAN' && <Col xs={12} md={6}><Form.Item name="source" label="Nơi đến từ"><AutoComplete options={['Tổng kho', 'Dự án khác', 'Mua mới'].map((value) => ({ value }))} /></Form.Item></Col>}
           {type === 'GIAO' && <Col xs={24} md={8}><Form.Item name="holder" label="Người nhận" rules={[{ required: true, whitespace: true, message: 'Chọn hoặc gõ tên người nhận' }]}
             extra="Chọn nhân sự trong danh sách, hoặc gõ tên + SĐT người ngoài (tổ đội thuê ngoài)">
-            <AutoComplete filterOption placeholder="Gõ tên để tìm"
+            <AutoComplete filterOption={optFilter} placeholder="Gõ tên để tìm"
               options={holderOptions(profiles, crews)} /></Form.Item></Col>}
           {type === 'GIAO' && <Col xs={24} md={6}><Form.Item name="handed_at" label="Ngày giờ bàn giao" rules={[{ required: true, message: 'Chọn ngày giờ bàn giao' }]}>
             <DatePicker showTime={{ format: 'HH:mm' }} format="DD/MM/YYYY HH:mm" style={{ width: '100%' }} disabledDate={outsideYear(v ? dayjs(v.date).year() : year)} /></Form.Item></Col>}

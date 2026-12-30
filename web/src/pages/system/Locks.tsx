@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { App as AntApp, Button, Input, Table, Tag } from 'antd'
 import dayjs from 'dayjs'
 import { useApp, useLookups } from '../../context'
@@ -6,6 +6,7 @@ import { NoProject, PageHeader } from '../../components'
 import { fmtDateTime } from '../../lib/format'
 import { rpc, sb, q } from '../../lib/supabase'
 import { HotkeyBar, ROW_SELECTED_BG, useRowKeys } from '../../hotkeys'
+import { useLoad } from '../../lib/load'
 
 export default function Locks() {
   const { projectId, project, perm, year } = useApp()
@@ -14,8 +15,7 @@ export default function Locks() {
   const { message, modal } = AntApp.useApp()
   const [locks, setLocks] = useState<any[]>([])
   const [sel, setSel] = useState<string>()
-  const load = () => projectId && q(sb.from('period_locks').select('*').eq('project_id', projectId)).then(setLocks)
-  useEffect(() => { load() }, [projectId])
+  const load = useLoad(projectId && (() => q(sb.from('period_locks').select('*').eq('project_id', projectId))), [projectId], setLocks)
 
   // v3.0: 12 tháng của năm tài chính đang chọn
   const months = new Set<string>()
@@ -28,7 +28,7 @@ export default function Locks() {
       title: lock ? `Khóa sổ tháng ${dayjs(m).format('MM/YYYY')}?` : `Mở khóa tháng ${dayjs(m).format('MM/YYYY')}`,
       content: lock ? 'Sau khi khóa, không ai tạo hay sửa phiếu có ngày trong tháng này.' : <Input.TextArea placeholder="Lý do mở khóa (bắt buộc)" onChange={(e) => { note = e.target.value }} />,
       okText: 'Đồng ý', cancelText: 'Thôi',
-      onOk: async () => { try { await rpc('lock_period', { p_project: projectId, p_month: m, p_lock: lock, p_note: note || null }); message.success('Xong'); load() } catch (e: any) { message.error(e.message) } },
+      onOk: async () => { try { await rpc('lock_period', { p_project: projectId, p_month: m, p_lock: lock, p_note: note || null }); message.success('Xong'); load.retry() } catch (e: any) { message.error(e.message) } },
     })
   }
   const cur = rows.find((r) => r.month === sel)
@@ -42,7 +42,7 @@ export default function Locks() {
       <HotkeyBar actions={[{ k: 'F10', run: canLock && cur && (() => flip(cur)), primary: true, label: cur?.locked ? 'Mở khóa sổ' : 'Khóa sổ',
         hint: cur ? `Đổi trạng thái tháng ${dayjs(cur.month).format('MM/YYYY')}` : 'Chọn một tháng trước (bấm vào dòng hoặc ↑ ↓)' }]}
         extra={<span className="key-hint" style={{ marginTop: 0, alignSelf: 'center' }}><span><span className="kbd">↑</span> <span className="kbd">↓</span> chọn tháng</span><span><span className="kbd">F10</span> / <span className="kbd">Enter</span> khóa ↔ mở</span></span>} />
-      <Table rowKey="month" size="small" dataSource={rows} pagination={false}
+      <Table loading={{ spinning: load.loading, delay: 200 }} rowKey="month" size="small" dataSource={rows} pagination={false}
         onRow={(r: any) => ({ onClick: () => setSel(r.month), style: { cursor: 'pointer', background: r.month === sel ? ROW_SELECTED_BG : undefined } })} columns={[
         { title: 'Tháng', dataIndex: 'month', render: (v) => dayjs(v).format('MM/YYYY') },
         { title: 'Trạng thái', dataIndex: 'locked', render: (v) => v ? <Tag color="red">Đã khóa</Tag> : <Tag>Mở</Tag> },

@@ -1,11 +1,12 @@
 // Định nghĩa nhập Excel cho từng phân hệ: cột mẫu, kiểm tra từng dòng, ghi vào cơ sở dữ liệu.
 // Danh mục: mã đã có thì báo và bỏ qua. Phiếu / PO: luôn lưu Nháp, kiểm tra xong mới ghi sổ.
 import { useApp, useLookups } from './context'
-import { sb, q, fetchAll } from './lib/supabase'
+import { sb, fetchAll, q, rpc } from './lib/supabase'
 import { fmtDate, toISO } from './lib/format'
 import { cmp } from './lib/tree'
 import { CASH_SOURCES, STOCK_TYPES } from './lib/constants'
-import { date, errs, findBy, norm, num, txt } from './lib/importer'
+import { date, errs, findBy, num, txt } from './lib/importer'
+import { norm } from './lib/text'
 import type { Checked, ImportDef, Row } from './lib/importer'
 
 const pick = (map: Record<string, string>, v: any) => map[norm(v)]
@@ -158,8 +159,7 @@ export function useImports() {
       const groups = [...new Set(ok.map((x) => x.data.g))]; const nos: string[] = []
       for (const g of groups) {
         const ls = ok.filter((x) => x.data.g === g), d = ls[0].data
-        const po = await q(sb.from('pos').insert({ project_id: projectId, date: d.date, po_type: d.po_type, basis: d.basis, source_wh_id: central, attachments: [] }).select().single())
-        await q(sb.from('po_lines').insert(ls.map((x, i) => ({ ...x.data.line, po_id: po.id, sort: i }))))
+        const po = await rpc('po_save', { p_id: crypto.randomUUID(), p_header: { project_id: projectId, date: d.date, po_type: d.po_type, basis: d.basis, source_wh_id: central, attachments: [] }, p_lines: ls.map((x, sort) => ({ ...x.data.line, sort })) })
         nos.push(po.no)
       }
       return `Đã tạo ${groups.length} PO nháp: ${nos.join(', ')}. Mở từng PO kiểm tra rồi bấm Gửi.`

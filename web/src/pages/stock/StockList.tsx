@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { App as AntApp, Button, DatePicker, Dropdown, Select, Table, Typography } from 'antd'
+import { Button, DatePicker, Dropdown, Select, Table, Typography } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useApp, useLookups, useYearRange } from '../../context'
-import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable } from '../../components'
+import { DataTable, ExcelButton, NoProject, PageHeader, StatusTag, loadProps } from '../../components'
 import { BulkSubmit, ImportButton, useBulkDelete } from '../../importui'
 import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../../hotkeys'
 import { stockDeleteOptions, stockPostWarnings } from '../../lib/stock'
@@ -12,13 +12,13 @@ import { useImports } from '../../imports'
 import { FLOW_TYPES, STATUS, STOCK_TYPES } from '../../lib/constants'
 import { fmtDate, fmtQty, toISO } from '../../lib/format'
 import { sb, q, fetchAll } from '../../lib/supabase'
+import { useLoad } from '../../lib/load'
 
 export default function StockList() {
   const [sp] = useSearchParams()
   const type = sp.get('type') || ''
   const { projectId, perm, isAdmin } = useApp()
   const { userName, crews, reasons, itemById, unitName, wiById, tree, itemLabel } = useLookups()
-  const { message } = AntApp.useApp()
   const nav = useNavigate()
   // v3.0: lọc trong năm tài chính đang chọn (năm khác: cả năm)
   const [range, setRange, outYear] = useYearRange(() => [dayjs().startOf('month').subtract(2, 'month'), dayjs().endOf('month')])
@@ -30,20 +30,14 @@ export default function StockList() {
   const [showFilter, setShowFilter] = useState(false)
   const imp = useImports()
 
-  useEffect(() => {
-    if (!projectId) return
-    fetchAll(() => {
+  const load = useLoad(projectId && (() => fetchAll(() => {
       let qq = sb.from('stock_vouchers').select('*, pos(no), stock_lines(qty, item_id)').eq('project_id', projectId).order('date', { ascending: false }).order('no', { ascending: false }).order('id')
       if (type) qq = qq.eq('type', type)
       if (range?.[0]) qq = qq.gte('date', toISO(range[0])).lte('date', toISO(range[1]))
       return qq
-    }).then(setRows).catch((e) => message.error(e.message))
-  }, [projectId, type, range, tick])
+    })), [projectId, type, range, tick], setRows)
 
-  useEffect(() => {
-    if (!selected) return
-    q(sb.from('stock_lines').select('*').eq('voucher_id', selected.id).order('sort')).then(setSelLines)
-  }, [selected])
+  const loadLines = useLoad(selected && (() => q(sb.from('stock_lines').select('*').eq('voucher_id', selected.id).order('sort'))), [selected], setSelLines)
 
   const data = useMemo(() => rows.filter((r) => !status || r.status === status).map((r) => ({
     ...r, n: r.stock_lines.length, items: [...new Set(r.stock_lines.map((l: any) => itemById(l.item_id)?.name).filter(Boolean))].join(', '), total: r.stock_lines.reduce((s: number, l: any) => s + Number(l.qty), 0),
@@ -85,7 +79,7 @@ export default function StockList() {
       </div> : <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
         Kỳ {range?.[0] ? `${fmtDate(range[0])} – ${fmtDate(range[1])}` : 'tất cả'}{status ? ` · ${STATUS[status].text}` : ''} · bấm F5 để lọc
       </Typography.Text>}
-      <DataTable id="stock-list" rowKey="id" size="small" dataSource={data} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
+      <DataTable id="stock-list" load={load} rowKey="id" size="small" dataSource={data} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
         onRow={(r) => ({ onClick: () => setSelected(r), onDoubleClick: () => nav('/stock/' + r.id), style: { cursor: 'pointer', background: r.id === selected?.id ? ROW_SELECTED_BG : undefined } })}
         summary={(d: readonly any[]) => <Table.Summary.Row><Table.Summary.Cell index={0} colSpan={(bulk.rowSelection ? 8 : 7) - (type ? 1 : 0)}>Tổng đã ghi sổ (không tính phiếu Nháp, Đã hủy)</Table.Summary.Cell>
           <Table.Summary.Cell index={(bulk.rowSelection ? 8 : 7) - (type ? 1 : 0)} align="right">{fmtQty(d.reduce((s, r: any) => s + (r.status === 'posted' ? r.total : 0), 0))}</Table.Summary.Cell></Table.Summary.Row>}
@@ -104,7 +98,7 @@ export default function StockList() {
       <RowKeyHint><span><span className="kbd">F8</span> xóa phiếu đã tích</span></RowKeyHint>
       {selected && <>
         <Typography.Title level={5} style={{ marginTop: 12 }}>Dòng của phiếu {selected.no || 'nháp'}</Typography.Title>
-        <Table rowKey="id" size="small" dataSource={selLines} pagination={false} scroll={{ x: true }} columns={[
+        <Table {...loadProps(loadLines)} rowKey="id" size="small" dataSource={selLines} pagination={false} scroll={{ x: true }} columns={[
           { title: 'Vật tư', render: (_, l) => { const i = itemById(l.item_id); return i && `${i.code} – ${i.name}` } },
           { title: 'ĐVT', render: (_, l) => unitName(itemById(l.item_id)?.unit_id) },
           { title: 'Số lượng', dataIndex: 'qty', align: 'right', render: fmtQty },

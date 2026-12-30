@@ -38,6 +38,7 @@ export default function PoForm() {
   const [bulk, setBulk] = useState(false)
 
   const copied = useRef(false)
+  const newId = useRef(crypto.randomUUID())      // mã ẩn của PO mới, giữ nguyên khi bấm Ghi lại
   const load = async () => {
     if (isNew) {
       if (restored.current) return
@@ -79,20 +80,12 @@ export default function PoForm() {
     for (const [i, l] of valid.entries()) {
       if (!l.zone_id || !l.work_item_id || !l.item_id || !(l.qty >= 0)) throw new Error(`Dòng ${i + 1}: cần đủ vị trí – hạng mục, vật tư, khối lượng`)
     }
-    const header = { ...h, date: toISO(h.date), project_id: po?.project_id ?? projectId }
-    // Đang có: chỉ ghi khi PO chưa bị người khác sửa từ lúc mở (v3.4)
-    const saved = isNew ? await q(sb.from('pos').insert(header).select().single()) : await q(sb.from('pos').update(header).eq('id', id).eq('updated_at', po.updated_at).select().maybeSingle())
-    if (!saved) throw new Error('PO vừa được người khác sửa. Bấm Esc rồi mở lại PO để xem nội dung mới')
-    const pid = saved.id
-    const keep = valid.filter((l) => l.id).map((l) => l.id)
-    const removed = Object.keys(prog).filter((x) => !keep.includes(x))
-    if (removed.length) await q(sb.from('po_lines').delete().in('id', removed))
-    for (const [i, l] of valid.entries()) {
-      const row = { po_id: pid, zone_id: l.zone_id, work_item_id: l.work_item_id, item_id: l.item_id, qty: l.qty, need_date: toISO(l.need_date), note: l.note || null, sort: i }
-      if (l.id) await q(sb.from('po_lines').update(row).eq('id', l.id))
-      else await q(sb.from('po_lines').insert(row))
-    }
-    return pid
+    // Ghi trọn PO trong một lần (hàm po_save, v3.6): mất mạng giữa chừng thì không có PO dở dang; bấm Ghi lại vẫn là PO đó, không thành 2 PO.
+    // updated_at: chỉ ghi khi PO chưa bị người khác sửa từ lúc mở (v3.4)
+    const saved = await rpc('po_save', { p_id: isNew ? newId.current : id,
+      p_header: { ...h, date: toISO(h.date), project_id: po?.project_id ?? projectId, updated_at: isNew ? null : po.updated_at },
+      p_lines: valid.map((l, sort) => ({ sort, id: l.id ?? null, zone_id: l.zone_id, work_item_id: l.work_item_id, item_id: l.item_id, qty: l.qty, need_date: toISO(l.need_date), note: l.note || null })) })
+    return saved.id
   }
   const onSave = async () => {
     setBusy(true)

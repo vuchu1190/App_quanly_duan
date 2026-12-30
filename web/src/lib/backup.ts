@@ -1,7 +1,6 @@
 // Sao lưu dự án về một thư mục trên PC (v3.2). Cần Chrome / Edge trên máy tính (trình duyệt cho phép ghi thư mục).
 //  <thư mục đã chọn>/<mã dự án>/  Mo_ho_so.html · du_lieu.js · So_lieu.xlsx · Anh/ · Ban_cu/<ngày>.json (dữ liệu gốc, giữ 30 ngày gần nhất)
 //  Ảnh đã có trên PC không tải lại, không bao giờ xóa. Xong thì đối chiếu số dòng với web rồi mới ghi nhận.
-import * as XLSX from 'xlsx'
 import dayjs from 'dayjs'
 import { fetchAll, q, rpc, sb } from './supabase'
 import { archiveWorkbook, buildArchive, fileName, filePaths, type Raw } from './archive'
@@ -113,7 +112,8 @@ export async function backupProject(o: { root: Dir; project: any; user: { name: 
   // 4. Bản đọc + Excel
   onStep('Đang ghi hồ sơ…')
   const a = buildArchive({ project, raw, by: o.user.name || o.user.email, full, missing })
-  await write(dir, 'So_lieu.xlsx', XLSX.write(archiveWorkbook(a), { type: 'array', bookType: 'xlsx', compression: true }))
+  const XLSX = await import('xlsx')
+  await write(dir, 'So_lieu.xlsx', XLSX.write(archiveWorkbook(a, XLSX), { type: 'array', bookType: 'xlsx', compression: true }))
   await write(dir, 'du_lieu.js', 'window.HO_SO = ' + JSON.stringify(a))
   await write(dir, 'Mo_ho_so.html', viewerHtml)
   // 5. DB đối chiếu lần nữa rồi mới ghi nhận

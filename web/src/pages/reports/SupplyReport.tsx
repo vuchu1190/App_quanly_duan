@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
-import { App as AntApp, Select, Table, Tag } from 'antd'
+import { useMemo, useState } from 'react'
+import { Select, Table, Tag } from 'antd'
+import dayjs from 'dayjs'
 import { ReportKeys } from '../../hotkeys'
 import { useApp, useLookups } from '../../context'
 import { DataTable, ExcelButton, LevelSelect, NoProject, PageHeader, WiNameSelect, ZoneSelect, useLevel, useLevelColumns } from '../../components'
 import { ITEM_CATS, PO_TYPES } from '../../lib/constants'
-import { fmtDate, fmtPct, fmtQty } from '../../lib/format'
+import { fmtDate, fmtPct, fmtQty, toISO } from '../../lib/format'
 import { rollup } from '../../lib/tree'
 import { lineSupply, supplyPct } from '../../lib/po'
 import { fetchAll, sb } from '../../lib/supabase'
+import { useLoad } from '../../lib/load'
 
 // Tiến độ cấp hàng theo vị trí nhiều cấp → hạng mục → vật tư.
 // Gộp từ cấp hạng mục trở lên chỉ cộng vật tư chính đơn vị m² (khác đơn vị không cộng thẳng).
@@ -15,7 +17,6 @@ export default function SupplyReport() {
   const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
   const { projectId, project } = useApp()
   const { itemById, unitName, wiById, units, tree } = useLookups()
-  const { message } = AntApp.useApp()
   const [lines, setLines] = useState<any[]>([])
   const [outside, setOutside] = useState<any[]>([])          // v2.3: hàng nhập / trả Kho tổng không gắn PO
   const [cat, setCat] = useState<string>()
@@ -24,12 +25,10 @@ export default function SupplyReport() {
   const [hm, setHm] = useState<string>()
   const [level, setLevel] = useLevel('supply', (D) => D)
 
-  useEffect(() => {
-    if (!projectId) return
-    fetchAll(() => sb.from('po_line_progress').select('*').eq('project_id', projectId).neq('po_status', 'draft').order('id')).then(setLines).catch((e) => message.error(e.message))
-    fetchAll(() => sb.from('stock_moves').select('item_id, type, qty').eq('project_id', projectId).in('type', ['NK', 'TT']).is('po_line_id', null).order('line_id'))
-      .then(setOutside).catch((e) => message.error(e.message))
-  }, [projectId])
+  const load = useLoad(projectId && (() => Promise.all([
+    fetchAll(() => sb.from('po_line_progress').select('*').eq('project_id', projectId).neq('po_status', 'draft').order('id')),
+    fetchAll(() => sb.from('stock_moves').select('item_id, type, qty').eq('project_id', projectId).in('type', ['NK', 'TT']).is('po_line_id', null).order('line_id')),
+  ])), [projectId], ([l, o]) => { setLines(l); setOutside(o) })
 
   // Nhóm "Ngoài PO": cộng theo vật tư. Không tính vào % cấp của PO.
   const outRows = useMemo(() => {
@@ -57,7 +56,7 @@ export default function SupplyReport() {
   }, [lines, cat, type, zone, hm, level, D, tree, itemById, wiById, unitName, m2])
 
   const sum = (k: string) => rows.reduce((s, r) => s + r[k], 0)
-  const today = new Date().toISOString().slice(0, 10)
+  const today = toISO(dayjs())!
   if (!projectId) return <NoProject />
   return (
     <div className="panel">
@@ -73,7 +72,7 @@ export default function SupplyReport() {
         <Select allowClear placeholder="Loại PO" style={{ width: 130 }} value={type} onChange={setType} options={Object.entries(PO_TYPES).map(([value, label]) => ({ value, label }))} />
         <LevelSelect id="supply" value={level} onChange={setLevel} />
       </div>}
-      <DataTable id="supply" rowKey="key" size="small" dataSource={rows} pagination={{ pageSize: 100, hideOnSinglePage: true }}
+      <DataTable id="supply" load={load} rowKey="key" size="small" dataSource={rows} pagination={{ pageSize: 100, hideOnSinglePage: true }}
         summary={() => level <= D && rows.length > 0 ? <Table.Summary.Row>
           <Table.Summary.Cell index={0} colSpan={cols.length + 1}>Tổng (m², VT chính)</Table.Summary.Cell>
           {['qty', 'received', 'returned', 'supplied'].map((k, i) => <Table.Summary.Cell key={k} index={i + 1} align="right">{fmtQty(sum(k))}</Table.Summary.Cell>)}
@@ -94,7 +93,7 @@ export default function SupplyReport() {
         ]} />
       {outRows.length > 0 && <>
         <h4 style={{ margin: '16px 0 8px' }}>Ngoài PO <Tag>không tính vào % cấp</Tag></h4>
-        <DataTable id="supply-outside" rowKey="key" size="small" dataSource={outRows} pagination={false} columns={[
+        <DataTable id="supply-outside" load={load} rowKey="key" size="small" dataSource={outRows} pagination={false} columns={[
           { title: 'Vật tư', key: 'item', width: 280, sortValue: (r: any) => r.item?.code, render: (_: any, r: any) => r.item && `${r.item.code} – ${r.item.name}` },
           { title: 'ĐVT', key: 'unit', width: 70, render: (_: any, r: any) => unitName(r.item?.unit_id) },
           { title: 'Đã nhập', dataIndex: 'received', align: 'right', width: 110, render: fmtQty },

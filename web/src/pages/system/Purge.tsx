@@ -8,6 +8,7 @@ import { lastBackups } from '../../lib/backup'
 import { changesSince, cleanFiles, orphanFolders } from '../../lib/purge'
 import { rpc } from '../../lib/supabase'
 import { HotkeyBar } from '../../hotkeys'
+import { optFilter } from '../../lib/text'
 
 type Mode = 'data' | 'all'
 const COUNT_LABEL: [string, string][] = [['stock_vouchers', 'phiếu kho'], ['pos', 'PO'], ['cash_vouchers', 'phiếu quỹ'], ['asset_vouchers', 'phiếu bàn giao'], ['assets', 'thẻ TS, CCDC'], ['progress_updates', 'lần cập nhật tiến độ'], ['zones', 'vị trí'], ['work_items', 'hạng mục'], ['audit_log', 'dòng Nhật ký']]
@@ -66,7 +67,7 @@ export default function Purge() {
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         <div>
           <Typography.Text strong>1. Dự án</Typography.Text><br />
-          <Select showSearch optionFilterProp="label" placeholder="Chọn dự án cần xóa" style={{ width: '100%', maxWidth: 460, marginTop: 4 }} value={id} onChange={pick} disabled={!!step}
+          <Select showSearch filterOption={optFilter} placeholder="Chọn dự án cần xóa" style={{ width: '100%', maxWidth: 460, marginTop: 4 }} value={id} onChange={pick} disabled={!!step}
             options={allProjects.map((x) => ({ value: x.id, label: `${x.code} – ${x.name}` }))} />
           {counts && <div style={{ marginTop: 6 }}>Đang có: {COUNT_LABEL.filter(([k]) => counts[k]).map(([k, l]) => `${fmtQty(counts[k])} ${l}`).join(' · ') || 'chưa có dữ liệu'}</div>}
           {saved && (saved.at

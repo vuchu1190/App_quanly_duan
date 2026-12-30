@@ -1,4 +1,4 @@
-import { sb } from './supabase'
+import { sb, viError } from './supabase'
 
 // Nén ảnh còn khoảng 1.600 px cạnh dài trước khi tải lên (ảnh điện thoại thường 4-8 MB → vài trăm KB)
 export async function compressImage(file: File, maxSide = 1600): Promise<Blob> {
@@ -18,7 +18,7 @@ export async function uploadFile(folder: string, file: File): Promise<string> {
   const ext = isImg ? 'jpg' : (file.name.split('.').pop() || 'bin')
   const path = `${folder}/${crypto.randomUUID()}.${ext}`
   const { error } = await sb.storage.from('files').upload(path, body, { contentType: isImg ? 'image/jpeg' : file.type })
-  if (error) throw new Error('Tải file lỗi: ' + error.message)
+  if (error) throw new Error('Tải file lỗi: ' + viError(error.message))
   return path
 }
 

@@ -1,9 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { App as AntApp } from 'antd'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 import type { Session } from '@supabase/supabase-js'
-import { sb, q, fetchAll } from './lib/supabase'
+import { sb, q, fetchAll, fetchBig } from './lib/supabase'
 import { buildZoneTree } from './lib/tree'
 import type { ZoneTree } from './lib/tree'
 import type { Act } from './lib/constants'
@@ -22,6 +23,7 @@ type Ctx = {
   perm: (module: string, act: Act) => boolean   // có dấu tích (Quản trị: luôn có). DB kiểm lại lần nữa.
   reload: () => Promise<void>
   loading: boolean
+  loadErr?: string         // mở app mà không tải được (mất mạng): Shell hiện nút Thử lại
   years: number[]          // năm tài chính đã tạo (v3.0)
   year: number             // năm đang chọn: danh sách, báo cáo, phiếu mới chỉ trong năm này
   setYear: (y: number) => void
@@ -42,6 +44,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [allProjects, setAllProjects] = useState<any[]>([])
   const [projectId, setPid] = useState<string | null>(localStorage.getItem('projectId'))
   const [loading, setLoading] = useState(true)
+  const [loadErr, setLoadErr] = useState<string>()
   const [years, setYears] = useState<number[]>([])
   const [yearSel, setYearSel] = useState<number>(Number(localStorage.getItem('fiscalYear')) || dayjs().year())
   const [recovery, setRecovery] = useState(openedFromRecoveryLink)
@@ -52,9 +55,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => data.subscription.unsubscribe()
   }, [])
 
+  // Theo người đăng nhập, không theo phiên: Supabase làm mới phiên mỗi lần quay lại tab, không phải nạp lại (v3.6)
+  const uid = session?.user.id
   const reload = useCallback(async () => {
-    if (!session) return
-    const uid = session.user.id
+    if (!uid) return
     const [p, up, pm, pr, fy] = await Promise.all([
       q(sb.from('profiles').select('*').eq('id', uid).maybeSingle()),
       q(sb.from('user_projects').select('project_id').eq('user_id', uid)),
@@ -65,10 +69,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setYears(fy.map((x: any) => x.year))
     setProfile(p); setMyProjects(up.map((x: any) => x.project_id)); setAllProjects(pr)
     setPerms(Object.fromEntries(pm.map((x: any) => [x.module, { view: x.can_view, edit: x.can_edit, delete: x.can_delete }])))
-    setLoading(false)
-  }, [session])
+    setLoadErr(undefined); setLoading(false)
+  }, [uid])
 
-  useEffect(() => { reload().catch(() => setLoading(false)) }, [reload])
+  useEffect(() => { if (uid) setLoading(true); reload().catch((e) => { setLoadErr(e.message); setLoading(false) }) }, [reload])
 
   const isAdmin = !!profile?.is_admin && profile?.active
   const projects = isAdmin ? allProjects.filter((p) => p.active) : allProjects.filter((p) => myProjects.includes(p.id))
@@ -81,7 +85,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const setYear = (y: number) => { localStorage.setItem('fiscalYear', String(y)); setYearSel(y) }
 
   return (
-    <AppCtx.Provider value={{ session, profile, isAdmin, myProjects, perms, projects, allProjects, projectId: pid, project, setProjectId, perm, reload, years, year, setYear, loading, recovery, endRecovery: () => setRecovery(false) }}>
+    <AppCtx.Provider value={{ session, profile, isAdmin, myProjects, perms, projects, allProjects, projectId: pid, project, setProjectId, perm, reload, years, year, setYear, loading, loadErr, recovery, endRecovery: () => setRecovery(false) }}>
       {children}
     </AppCtx.Provider>
   )
@@ -121,17 +125,28 @@ type Lookups = {
   zoneById: (id: string) => any; wiById: (id: string) => any
   tree: ZoneTree                          // cây vị trí nhiều cấp của dự án đang chọn
   reload: () => Promise<void>; ready: boolean
+  catErr?: string         // danh mục chung tải lỗi: Shell hiện nút Thử lại
+  projectReady: boolean; projectErr?: string      // vị trí, hạng mục của dự án đang chọn đã tải xong / lỗi
   put: (data: LookupList, row: any) => void      // đưa một dòng vừa ghi vào danh sách đang có, khỏi nạp lại hàng nghìn hạng mục (v3.5.1)
 }
 const LookCtx = createContext<Lookups>(null as any)
 export const useLookups = () => useContext(LookCtx)
 
-export function LookupProvider({ children }: { children: ReactNode }) {
-  const { projectId, session } = useApp()
-  const [s, setS] = useState<any>({ units: [], crews: [], reasons: [], expenseCats: [], warehouses: [], items: [], zones: [], workItems: [], profiles: [], ready: false })
+const NONE: any[] = []
+const STALE = 10 * 60_000      // quay lại tab sau 10 phút thì nạp lại ngầm, thấy danh mục người khác vừa thêm
 
-  const reload = useCallback(async () => {
-    if (!session) return
+export function LookupProvider({ children }: { children: ReactNode }) {
+  const { projectId, session, reload: reloadApp } = useApp()
+  const uid = session?.user.id
+  // Danh mục chung (nạp một lần) tách khỏi vị trí – hạng mục (nạp theo dự án): mở app không nạp 2 lần (v3.6)
+  const [cat, setCat] = useState<any>({ units: NONE, crews: NONE, reasons: NONE, expenseCats: NONE, warehouses: NONE, items: NONE, profiles: NONE, ready: false })
+  const [proj, setProj] = useState<{ pid: string | null; zones: any[]; workItems: any[]; err?: string }>({ pid: null, zones: NONE, workItems: NONE })
+  const [catErr, setCatErr] = useState<string>()
+  const seq = useRef(0), at = useRef(Date.now())
+  const pidNow = useRef(projectId); pidNow.current = projectId      // reload() giữ từ trước lúc đổi dự án vẫn nạp đúng dự án đang chọn
+
+  const loadCat = useCallback(async () => {
+    if (!uid) return
     const [units, crews, reasons, expenseCats, warehouses, items, profiles] = await Promise.all([
       q(sb.from('units').select('*').order('code')),
       q(sb.from('crews').select('*').order('code')),
@@ -141,34 +156,57 @@ export function LookupProvider({ children }: { children: ReactNode }) {
       fetchAll(() => sb.from('items').select('*').order('code').order('id')),
       q(sb.from('profiles').select('id, full_name, email, active, is_admin')),
     ])
-    let zones: any[] = [], workItems: any[] = []
-    if (projectId) {
-      // Chung cư có thể vài nghìn hạng mục: lấy theo trang, lọc theo dự án qua bảng zones
-      zones = await fetchAll(() => sb.from('zones').select('*').eq('project_id', projectId).order('sort').order('code').order('id'))
-      if (zones.length) workItems = (await fetchAll(() => sb.from('work_items').select('*, zones!inner(project_id)').eq('zones.project_id', projectId).order('sort').order('code').order('id')))
-        .map((w: any) => { delete w.zones; return w })
-    }
-    setS({ units, crews, reasons, expenseCats, warehouses, items, zones, workItems, profiles, ready: true })
-  }, [projectId, session])
+    setCat({ units, crews, reasons, expenseCats, warehouses, items, profiles, ready: true }); setCatErr(undefined)
+  }, [uid])
 
-  useEffect(() => { reload() }, [reload])
+  // Đổi dự án khi đang tải: chỉ nhận kết quả của lần gọi sau cùng, không để hạng mục CT-04 hiện ở HH01 (v3.6)
+  const loadProj = useCallback(async () => {
+    const my = ++seq.current, pid = pidNow.current
+    if (!uid || !pid) return
+    try {
+      // Chung cư có thể vài nghìn hạng mục: lọc theo dự án qua bảng zones, tải các trang cùng lúc
+      const [zones, wis] = await Promise.all([
+        fetchAll(() => sb.from('zones').select('*').eq('project_id', pid).order('sort').order('code').order('id')),
+        fetchBig((o) => sb.from('work_items').select('*, zones!inner(project_id)', o).eq('zones.project_id', pid).order('sort').order('code').order('id')),
+      ])
+      if (my === seq.current) setProj({ pid, zones, workItems: wis.map(({ zones: _z, ...w }: any) => w) })
+    } catch (e: any) {
+      if (my === seq.current) setProj((o) => (o.pid === pid ? o : { pid: null, zones: NONE, workItems: NONE, err: e.message }))
+      throw e
+    }
+  }, [uid])
+
+  const reload = useCallback(async () => { at.current = Date.now(); await Promise.all([loadCat(), loadProj()]) }, [loadCat, loadProj])
+
+  const { message } = AntApp.useApp()
+  useEffect(() => { loadCat().catch((e) => setCatErr(e.message)) }, [loadCat])
+  useEffect(() => { loadProj().catch((e) => message.error(e.message)) }, [loadProj, projectId])
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === 'visible' && Date.now() - at.current > STALE) { reload().catch(() => {}); reloadApp().catch(() => {}) } }
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
+  }, [reload, reloadApp])
 
   // Cùng thứ tự với lúc nạp: sort (vị trí, hạng mục) rồi mã
-  const put = useCallback((data: LookupList, row: any) => setS((o: any) => ({
-    ...o, [data]: [...o[data].filter((r: any) => r.id !== row.id), row]
-      .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || String(a.code).localeCompare(String(b.code))),
-  })), [])
+  const put = useCallback((data: LookupList, row: any) => {
+    const add = (o: any) => ({ ...o, [data]: [...o[data].filter((r: any) => r.id !== row.id), row].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || String(a.code).localeCompare(String(b.code))) })
+    if (data === 'zones' || data === 'workItems') setProj(add); else setCat(add)
+  }, [])
 
-  const byId = (arr: any[]) => { const m = new Map(arr.map((x) => [x.id, x])); return (id: string) => m.get(id) }
-  const unitMap = byId(s.units), itemMap = byId(s.items), userMap = byId(s.profiles), zoneMap = byId(s.zones), wiMap = byId(s.workItems)
-  const tree = useMemo(() => buildZoneTree(s.zones, s.workItems), [s.zones, s.workItems])
-  const value: Lookups = {
-    ...s, reload, put, tree,
-    unitName: (id) => unitMap(id)?.name ?? '',
-    itemById: itemMap,
-    itemLabel: (id) => { const i = itemMap(id); return i ? `${i.code} – ${i.name} (${unitMap(i.unit_id)?.name ?? ''})` : '' },
-    userName: (id) => { const u = userMap(id); return u ? u.full_name || u.email : '' },
-    zoneById: zoneMap, wiById: wiMap,
-  }
+  const projectReady = !!projectId && proj.pid === projectId
+  const zones = projectReady ? proj.zones : NONE, workItems = projectReady ? proj.workItems : NONE
+  const tree = useMemo(() => buildZoneTree(zones, workItems), [zones, workItems])
+  const value: Lookups = useMemo(() => {
+    const byId = (arr: any[]) => { const m = new Map(arr.map((x) => [x.id, x])); return (id: string) => m.get(id) }
+    const unit = byId(cat.units), item = byId(cat.items), user = byId(cat.profiles)
+    return {
+      ...cat, ready: cat.ready && (projectReady || !projectId), catErr: cat.ready ? undefined : catErr, zones, workItems, projectReady, projectErr: projectReady ? undefined : proj.err, reload, put, tree,
+      unitName: (id) => unit(id)?.name ?? '',
+      itemById: item,
+      itemLabel: (id) => { const i = item(id); return i ? `${i.code} – ${i.name} (${unit(i.unit_id)?.name ?? ''})` : '' },
+      userName: (id) => { const u = user(id); return u ? u.full_name || u.email : '' },
+      zoneById: byId(zones), wiById: byId(workItems),
+    }
+  }, [cat, zones, workItems, tree, projectReady, projectId, proj.err, catErr, reload, put])
   return <LookCtx.Provider value={value}>{children}</LookCtx.Provider>
 }

@@ -1,7 +1,7 @@
 // Tính toán dùng chung cho phiếu thu chi (danh sách + form)
 import { cashSigned } from './constants'
 import { fmtDateTime, fmtMoney } from './format'
-import { norm } from './importer'
+import { norm } from './text'
 import { sb, q } from './supabase'
 
 /**

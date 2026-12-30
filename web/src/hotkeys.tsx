@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { App as AntApp, Button, Radio, Tooltip } from 'antd'
+import { LEAVE, passLeave, useLeaveGuard } from './lib/leave'
 
 export type HotKey = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F8' | 'F10'
 const LABEL: Record<HotKey, string> = { F1: 'Xem', F2: 'Sửa', F3: 'Ghi', F4: 'Tạo mới', F5: 'Lọc', F8: 'Xóa', F10: 'Khóa / mở sổ' }
@@ -162,9 +163,7 @@ export function useEscape(fn: (() => void) | null | false | undefined) {
 /** Hỏi trước khi bỏ thay đổi chưa ghi. Chưa đổi gì thì làm luôn. */
 export function useConfirmLeave() {
   const { modal } = AntApp.useApp()
-  return (dirty: boolean, go: () => void) => dirty
-    ? modal.confirm({ title: 'Thoát mà không ghi?', content: 'Các thay đổi chưa ghi (F3) sẽ mất.', okText: 'Thoát', okButtonProps: { danger: true }, cancelText: 'Ở lại sửa', onOk: go })
-    : go()
+  return (dirty: boolean, go: () => void) => dirty ? modal.confirm({ ...LEAVE, onOk: () => { passLeave(); go() } }) : go()
 }
 
 /**
@@ -172,13 +171,15 @@ export function useConfirmLeave() {
  *  Xem: ô nhập khóa; F2 → Sửa (kể cả phiếu đã ghi sổ); Esc → về danh sách.
  *  Sửa: F3 ghi rồi về Xem; Esc → hỏi nếu có thay đổi chưa ghi, rồi về danh sách.
  *  Phiếu / thẻ mới mở thẳng ở chế độ Sửa.
+ *  Bấm menu, Back, đóng tab khi đang sửa dở cũng hỏi (v3.6). draft: phiếu mới có bản nhập dở nên không cần hỏi.
  */
-export function useEditMode({ isNew, onExit }: { isNew: boolean; onExit: () => void }) {
+export function useEditMode({ isNew, onExit, draft = true }: { isNew: boolean; onExit: () => void; draft?: boolean }) {
   const [editing, setEditing] = useState(isNew)
   // F2 ở danh sách mở form kèm ?edit=1 → vào thẳng chế độ Sửa sau khi nạp phiếu (chỉ một lần, F3 xong về Xem)
   const autoEdit = useRef(new URLSearchParams(window.location.search).get('edit') === '1')
   const [dirty, setDirty] = useState(false)
   const leave = useConfirmLeave()
+  useLeaveGuard(editing && dirty, isNew && draft)
   useEscape(() => editing ? leave(dirty, onExit) : onExit())
   return {
     editing, dirty, setDirty: () => { if (editing) setDirty(true) },

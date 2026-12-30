@@ -9,10 +9,11 @@ import { ImportButton } from '../../importui'
 import { EscHint, HotkeyBar, enterToNext, focusFirst, useConfirmLeave, useEscape } from '../../hotkeys'
 import { useImports } from '../../imports'
 import { toISO, fmtQty } from '../../lib/format'
-import { norm } from '../../lib/importer'
+import { hit, norm } from '../../lib/text'
 import type { Checked } from '../../lib/importer'
 import { levelName } from '../../lib/tree'
 import { sb, q, rpc } from '../../lib/supabase'
+import { useLeaveGuard } from '../../lib/leave'
 
 // Dự án → Vị trí nhiều cấp (Tháp → Tầng → Khu / Căn → Phòng …) → Hạng mục.
 // Nhánh nào cần chia nhỏ thì thêm vị trí con; không cần thì gắn hạng mục luôn.
@@ -33,6 +34,7 @@ export default function ProjectTree() {
   const [editing, setEditing] = useState(false)
   const [dirty, setDirty] = useState(false)
   const leave = useConfirmLeave()
+  useLeaveGuard(editing && dirty)
   const editable = perm('zone', 'edit')
   const deletable = perm('zone', 'delete')
   const imp = useImports()
@@ -41,14 +43,13 @@ export default function ProjectTree() {
   const { data, allKeys, defKeys } = useMemo(() => {
     if (!project) return { data: [], allKeys: [], defKeys: [] }
     const k = norm(search)
-    const hit = (s: string) => !k || norm(s).includes(k)
     const allKeys: string[] = ['p:' + project.id], defKeys: string[] = ['p:' + project.id]
     const mk = (z: any): any => {
-      const kids = [...tree.children(z.id).map(mk), ...tree.wiOf(z.id).filter((w) => hit(`${w.code} ${w.name}`) || hit(`${z.code} ${z.name}`)).map((w) => ({
+      const kids = [...tree.children(z.id).map(mk), ...tree.wiOf(z.id).filter((w) => hit(k, `${w.code} ${w.name}`) || hit(k, `${z.code} ${z.name}`)).map((w) => ({
         key: 'w:' + w.id, isLeaf: true,
         title: <span style={{ opacity: w.active ? 1 : 0.5 }}>◆ {w.code} – {w.name} <Typography.Text type="secondary">({fmtQty(w.design_qty)} {w.unit})</Typography.Text></span>,
       }))].filter(Boolean)
-      if (k && !kids.length && !hit(`${z.code} ${z.name}`)) return null
+      if (k && !kids.length && !hit(k, `${z.code} ${z.name}`)) return null
       allKeys.push('z:' + z.id); if (tree.depth(z.id) < 1) defKeys.push('z:' + z.id)
       const nW = tree.subtreeWis(z.id).length
       return { key: 'z:' + z.id, children: kids,

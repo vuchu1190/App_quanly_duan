@@ -1,6 +1,6 @@
 // Dựng hồ sơ dự án từ dữ liệu gốc: một bộ "mục" dùng chung cho bản đọc trên PC (Mo_ho_so.html) và file Excel (So_lieu.xlsx).
 // Mã ở đây chỉ sắp xếp dữ liệu, không đọc mạng, không ghi file.
-import * as XLSX from 'xlsx'
+import type * as Xlsx from 'xlsx'
 import dayjs from 'dayjs'
 import { ASSET_KINDS, ASSET_STATUS, ASSET_TYPES, CASH_TYPES, ITEM_CATS, PO_STATUS, PO_TYPES, STATUS, STOCK_TYPES, cashSigned } from './constants'
 import { AUDIT_TABLES, auditAction, auditDiff } from './audit'
@@ -183,7 +183,7 @@ function cell(v: any, k?: Col['k']): any {
   if (k === 'qty' || k === 'pct') return { t: 'n', v: Number(v), z: Number.isInteger(Number(v)) ? '#,##0' : '#,##0.00' }
   return { t: 's', v: String(v).slice(0, 32000) }   // Excel giới hạn 32.767 ký tự mỗi ô
 }
-export function archiveWorkbook(a: Archive): XLSX.WorkBook {
+export function archiveWorkbook(a: Archive, XLSX: typeof Xlsx): Xlsx.WorkBook {
   const wb = XLSX.utils.book_new()
   const add = (title: string, cols: Col[], rows: any[][]) => {
     const ws = XLSX.utils.aoa_to_sheet([cols.map((c) => c.t), ...rows.map((r) => cols.map((c, i) => cell(r[i], c.k)))])

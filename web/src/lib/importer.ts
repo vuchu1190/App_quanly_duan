@@ -1,7 +1,7 @@
-import * as XLSX from 'xlsx'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 import { parseNum } from './format'
+import { norm } from './text'
 
 // Một dòng đọc từ Excel: khóa là tiêu đề cột (đã bỏ dấu * và khoảng trắng thừa), n = số dòng trong file
 export type Row = Record<string, any> & { __n: number }
@@ -23,6 +23,7 @@ export type ImportDef = {
 const cleanKey = (h: string) => String(h).replace(/\*/g, '').replace(/\s+/g, ' ').trim()
 
 export async function readRows(file: File): Promise<Row[]> {
+  const XLSX = await import('xlsx')      // chỉ tải bộ đọc / ghi Excel khi cần (v3.6)
   const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true })
   const ws = wb.Sheets[wb.SheetNames[0]]
   const raw = XLSX.utils.sheet_to_json<any[]>(ws, { header: 1, defval: '', raw: true, blankrows: true })
@@ -37,7 +38,8 @@ export async function readRows(file: File): Promise<Row[]> {
   return out
 }
 
-export function downloadTemplate(def: ImportDef) {
+export async function downloadTemplate(def: ImportDef) {
+  const XLSX = await import('xlsx')
   const wb = XLSX.utils.book_new()
   const ws = XLSX.utils.aoa_to_sheet([def.headers, ...def.sample])
   ws['!cols'] = def.headers.map((h) => ({ wch: Math.max(12, h.length + 2) }))
@@ -53,17 +55,13 @@ export function downloadTemplate(def: ImportDef) {
   XLSX.writeFile(wb, def.file)
 }
 
-// So khớp không phân biệt hoa thường, dấu, khoảng trắng
-export const norm = (s: any) => String(s ?? '').replace(/²/g, '2').replace(/³/g, '3').normalize('NFD').replace(/[̀-ͯ]/g, '')
-  .replace(/[đĐ]/g, 'd').toLowerCase().replace(/\s+/g, ' ').trim()
-
 export const txt = (v: any) => (v === null || v === undefined ? '' : String(v).trim())
 
 export const num = parseNum
 
 export function date(v: any): Dayjs | null {
   if (v instanceof Date) return dayjs(new Date(v.getFullYear(), v.getMonth(), v.getDate(), 12))
-  if (typeof v === 'number') { const d = XLSX.SSF.parse_date_code(v); return d ? dayjs(new Date(d.y, d.m - 1, d.d, 12)) : null }
+  if (typeof v === 'number') { if (!(v > 60)) return null; const d = new Date((Math.floor(v) - 25569) * 864e5); return dayjs(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12)) }   // số ngày của Excel
   const s = txt(v)
   if (!s) return null
   const d = dayjs(s, ['DD/MM/YYYY', 'D/M/YYYY', 'DD-MM-YYYY', 'YYYY-MM-DD'], true)

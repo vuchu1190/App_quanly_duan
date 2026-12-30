@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { App as AntApp, Button, DatePicker, Input, Select, Space, Statistic, TreeSelect, Typography } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
@@ -12,6 +12,8 @@ import { STATUS, CASH_TYPES, cashSigned } from '../../lib/constants'
 import { fmtDate, fmtMoney, toISO } from '../../lib/format'
 import { sb, fetchAll } from '../../lib/supabase'
 import { cashDeleteOptions, expenseTree } from '../../lib/cash'
+import { useLoad } from '../../lib/load'
+import { optFilter } from '../../lib/text'
 
 export default function CashList() {
   const { projectId, perm, year } = useApp()
@@ -31,17 +33,14 @@ export default function CashList() {
   const [editRows, setEditRows] = useState<any[] | null>(null)
   const imp = useImports()
 
-  useEffect(() => {
-    if (!projectId) return
-    fetchAll(() => {
+  const load = useLoad(projectId && (() => fetchAll(() => {
       let qq = sb.from('cash_vouchers').select('*').eq('project_id', projectId).order('date', { ascending: false }).order('no', { ascending: false }).order('id')
       if (range?.[0]) qq = qq.gte('date', toISO(range[0])).lte('date', toISO(range[1]))
       return qq
-    }).then(setRows).catch((e) => message.error(e.message))
-    // Tồn quỹ đến cuối năm đang chọn (năm hiện tại: đến hôm nay) – cộng dồn từ phiếu đầu tiên, gồm số dư đầu kỳ
-    fetchAll(() => sb.from('cash_vouchers').select('id, type, amount').eq('project_id', projectId).eq('status', 'posted').lte('date', `${year}-12-31`).order('id'))
-      .then((r: any[]) => setBalance(r.reduce((s, x) => s + cashSigned(x), 0))).catch((e) => message.error(e.message))
-  }, [projectId, range, tick, year])
+    })), [projectId, range, tick], setRows)
+  // Tồn quỹ đến cuối năm đang chọn (năm hiện tại: đến hôm nay) – cộng dồn từ phiếu đầu tiên, gồm số dư đầu kỳ
+  useLoad(projectId && (() => fetchAll(() => sb.from('cash_vouchers').select('id, type, amount').eq('project_id', projectId).eq('status', 'posted').lte('date', `${year}-12-31`).order('id'))), [projectId, tick, year],
+    (r: any[]) => setBalance(r.reduce((s, x) => s + cashSigned(x), 0)))
 
   const catName = (id: string) => expenseCats.find((c) => c.id === id)?.name
   const data = useMemo(() => rows.filter((r) => (!type || r.type === type) && (!cat || r.expense_category_id === cat || expenseCats.find((c) => c.id === r.expense_category_id)?.parent_id === cat) && (!status || r.status === status)), [rows, type, cat, status, expenseCats])
@@ -93,7 +92,7 @@ export default function CashList() {
         <Select allowClear placeholder="Danh mục chi phí" style={{ width: 200 }} value={cat} onChange={setCat} options={expenseCats.map((c) => ({ value: c.id, label: (c.parent_id ? '— ' : '') + c.name }))} />
         <Select allowClear placeholder="Trạng thái" style={{ width: 140 }} value={status} onChange={setStatus} options={Object.entries(STATUS).map(([value, s]) => ({ value, label: s.text }))} />
       </div> : <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>Kỳ {range?.[0] ? `${fmtDate(range[0])} – ${fmtDate(range[1])}` : 'tất cả'} · bấm F5 để lọc</Typography.Text>}
-      <DataTable id="cash-list-1" rowKey="id" size="small" dataSource={data} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
+      <DataTable id="cash-list-1" load={load} rowKey="id" size="small" dataSource={data} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
         onRow={(r) => ({ onClick: () => setSel(r), onDoubleClick: () => open(r), style: { cursor: 'pointer', background: r.id === sel?.id ? ROW_SELECTED_BG : undefined } })}
         columns={[
           { title: 'Số phiếu', dataIndex: 'no', render: (v, r) => <a onClick={() => nav('/cash/' + r.id)}>{v}</a> },
@@ -112,7 +111,7 @@ export default function CashList() {
         { key: 'person', label: 'Người nộp / nhận', input: <Input /> },
         { key: 'reason', label: 'Lý do', input: <Input /> },
         { key: 'expense_category_id', label: 'Danh mục chi phí (chỉ áp cho phiếu chi)', applies: (r) => r.type === 'PC',
-          input: <TreeSelect treeData={expenseTree(expenseCats)} treeDefaultExpandAll showSearch treeNodeFilterProp="title" style={{ width: '100%' }} /> },
+          input: <TreeSelect treeData={expenseTree(expenseCats)} treeDefaultExpandAll showSearch filterTreeNode={optFilter} style={{ width: '100%' }} /> },
       ]} />}
     </div>
   )

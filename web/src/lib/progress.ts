@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useApp, useLookups } from '../context'
 import { fetchAll, sb } from './supabase'
-import { buildZoneTree, isM2 } from './tree'
+import { useLoad } from './load'
+import { isM2 } from './tree'
 import { lineSupply, supplyPct } from './po'
 
 // Màu tiến độ: xanh = 100%, vàng = 1 đến 99%, đỏ = 0%, xám = chưa có số liệu.
@@ -33,47 +35,48 @@ export function zoneBuildPct(wis: any[], latest: Record<string, any>): number | 
   return use.reduce((s, x) => s + Math.min(100, Number(latest[x.id]?.pct ?? 0)), 0) / use.length
 }
 
-// Nạp số liệu tiến độ của dự án. Số của mỗi vị trí cộng dồn cả nhánh con:
-// Nhà WC → Căn → Tầng → Tháp.
-export function useProgress(projectId: string | null, zones: any[], workItems: any[], items: any[], units: any[], tick = 0) {
-  const [data, setData] = useState<Record<string, ZoneProg> | null>(null)
-  const [err, setErr] = useState<string>()
-  const load = useCallback(async () => {
-    if (!projectId || !units.length) return
-    try {
-      const [latest, pl] = await Promise.all([
-        fetchAll(() => sb.from('work_item_progress').select('*').eq('project_id', projectId).order('work_item_id')),
-        fetchAll(() => sb.from('po_line_progress').select('id, zone_id, work_item_id, item_id, qty, supplied').eq('project_id', projectId).neq('po_status', 'draft').order('id')),
-      ])
-      const tree = buildZoneTree(zones, workItems)
-      const m2 = units.find((u) => u.code === 'm2')?.id
-      const itemMap = new Map(items.map((i) => [i.id, i]))
-      const L: Record<string, any> = {}; latest.forEach((x: any) => { L[x.work_item_id] = x })
-      // Cấp hàng theo hạng mục (chỉ VT chính m²)
-      type Sup = { qty: number; supplied: number; ok: number; remain: number }
-      const zero = (): Sup => ({ qty: 0, supplied: 0, ok: 0, remain: 0 })
-      const sup = new Map<string, Sup>()
-      pl.forEach((l: any) => {
-        const it = itemMap.get(l.item_id); if (!(it?.category === 'CHINH' && it?.unit_id === m2)) return
-        const a = sup.get(l.work_item_id) || zero(), x = lineSupply(l); a.qty += Number(l.qty); a.supplied += Number(l.supplied); a.ok += x.ok; a.remain += x.remain; sup.set(l.work_item_id, a)
-      })
-      const pctOf = (a?: Sup) => (a ? supplyPct(a) : null)
-      const wiRec: ZoneProg['wi'] = {}
-      workItems.forEach((w) => { const x = L[w.id]; wiRec[w.id] = { build: x ? Number(x.pct) : null, qty: x?.qty_done ?? null, date: x?.date ?? null, by: x?.created_by ?? null, supply: pctOf(sup.get(w.id)) } })
-      const out: Record<string, ZoneProg> = {}
-      zones.forEach((z) => {
-        const wis = tree.subtreeWis(z.id).filter((w) => w.active)
-        const wi: ZoneProg['wi'] = {}; wis.forEach((w) => { wi[w.id] = wiRec[w.id] })
-        const tot = wis.reduce((a, w) => { const x = sup.get(w.id); if (x) { a.qty += x.qty; a.supplied += x.supplied; a.ok += x.ok; a.remain += x.remain } return a }, zero())
-        const dates = wis.map((w) => L[w.id]?.date).filter(Boolean).sort()
-        out[z.id] = { build: wis.some((w) => L[w.id]) ? zoneBuildPct(wis, L) : (wis.length ? 0 : null), supply: pctOf(tot), lastDate: dates.pop() || null,
-          direct: tree.wiOf(z.id).filter((w) => w.active).length, wi }
-      })
-      setData(out); setErr(undefined)
-    } catch (e: any) { setErr(e.message) }
-  }, [projectId, zones, workItems, items, units])
-  useEffect(() => { load() }, [load, tick])
-  return { data, err, reload: load }
+// Nạp số liệu tiến độ của dự án đang chọn (Tổng quan và báo cáo dùng chung). Số của mỗi vị trí cộng dồn cả nhánh con:
+// Nhà WC → Căn → Tầng → Tháp. Trả kèm lines = các dòng PO đã gửi để màn hình khỏi nạp lại (v3.6).
+export function useProgress() {
+  const { projectId } = useApp()
+  const { zones, workItems, items, units, tree, projectReady } = useLookups()
+  const [raw, setRaw] = useState<{ latest: any[]; lines: any[] } | null>(null)
+  const load = useLoad(projectId && (async () => {
+    const [latest, lines] = await Promise.all([
+      fetchAll(() => sb.from('work_item_progress').select('*').eq('project_id', projectId).order('work_item_id')),
+      fetchAll(() => sb.from('po_line_progress').select('id, po_id, zone_id, work_item_id, item_id, qty, supplied, need_date').eq('project_id', projectId).neq('po_status', 'draft').order('id')),
+    ])
+    return { latest, lines }
+  }), [projectId], setRaw)
+  const data = useMemo(() => {
+    if (!raw || !projectReady || !units.length) return null
+    const { latest, lines: pl } = raw
+    const m2 = units.find((u) => u.code === 'm2')?.id
+    const itemMap = new Map(items.map((i) => [i.id, i]))
+    const L: Record<string, any> = {}; latest.forEach((x: any) => { L[x.work_item_id] = x })
+    // Cấp hàng theo hạng mục (chỉ VT chính m²)
+    type Sup = { qty: number; supplied: number; ok: number; remain: number }
+    const zero = (): Sup => ({ qty: 0, supplied: 0, ok: 0, remain: 0 })
+    const sup = new Map<string, Sup>()
+    pl.forEach((l: any) => {
+      const it = itemMap.get(l.item_id); if (!(it?.category === 'CHINH' && it?.unit_id === m2)) return
+      const a = sup.get(l.work_item_id) || zero(), x = lineSupply(l); a.qty += Number(l.qty); a.supplied += Number(l.supplied); a.ok += x.ok; a.remain += x.remain; sup.set(l.work_item_id, a)
+    })
+    const pctOf = (a?: Sup) => (a ? supplyPct(a) : null)
+    const wiRec: ZoneProg['wi'] = {}
+    workItems.forEach((w) => { const x = L[w.id]; wiRec[w.id] = { build: x ? Number(x.pct) : null, qty: x?.qty_done ?? null, date: x?.date ?? null, by: x?.created_by ?? null, supply: pctOf(sup.get(w.id)) } })
+    const out: Record<string, ZoneProg> = {}
+    zones.forEach((z) => {
+      const wis = tree.subtreeWis(z.id).filter((w) => w.active)
+      const wi: ZoneProg['wi'] = {}; wis.forEach((w) => { wi[w.id] = wiRec[w.id] })
+      const tot = wis.reduce((a, w) => { const x = sup.get(w.id); if (x) { a.qty += x.qty; a.supplied += x.supplied; a.ok += x.ok; a.remain += x.remain } return a }, zero())
+      const dates = wis.map((w) => L[w.id]?.date).filter(Boolean).sort()
+      out[z.id] = { build: wis.some((w) => L[w.id]) ? zoneBuildPct(wis, L) : (wis.length ? 0 : null), supply: pctOf(tot), lastDate: dates.pop() || null,
+        direct: tree.wiOf(z.id).filter((w) => w.active).length, wi }
+    })
+    return out
+  }, [raw, projectReady, zones, workItems, items, units, tree])
+  return { data, lines: raw?.lines ?? null, load }
 }
 
 // % thi công cả dự án: cùng cách tính với vị trí (trọng số KL thiết kế, ưu tiên hạng mục m²)

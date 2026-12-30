@@ -4,14 +4,15 @@ import { App as AntApp, Button, Form, Grid, Image, Input, InputNumber, Modal, Se
 import type { InputNumberProps, TableColumnType, TableProps } from 'antd'
 import { ClockCircleOutlined, CopyOutlined, PlusOutlined, FileExcelOutlined, PrinterOutlined, UploadOutlined } from '@ant-design/icons'
 import { useApp, useLookups } from './context'
-import { sb, q, rpc } from './lib/supabase'
+import { sb, q, rpc, viError } from './lib/supabase'
+import type { Load } from './lib/load'
 import { STATUS, ITEM_KINDS, ITEM_CATS } from './lib/constants'
 import { fmtDateTime, fmtMoney, fmtQty, parseNum } from './lib/format'
 import { stockPostWarnings } from './lib/stock'
 import { exportExcel } from './lib/excel'
 import type { XCol } from './lib/excel'
 import { signedUrls, uploadFile } from './lib/files'
-import { norm } from './lib/importer'
+import { norm, optFilter } from './lib/text'
 import { cmp, levelName } from './lib/tree'
 import { useConfirmLeave, useSingleFlight } from './hotkeys'
 import { useRecent } from './lib/recent'
@@ -88,7 +89,10 @@ export function PageHeader({ title, sub, extra }: { title: ReactNode; sub?: Reac
 }
 
 export function ExcelButton({ name, cols, rows }: { name: string; cols: XCol[]; rows: any[] }) {
-  return <Button icon={<FileExcelOutlined />} onClick={() => exportExcel(name, cols, rows)}>Xuất Excel</Button>
+  const { message } = AntApp.useApp()
+  const [busy, setBusy] = useState(false)
+  const run = async () => { setBusy(true); try { await exportExcel(name, cols, rows) } catch (e: any) { message.error(viError(e.message)) } finally { setBusy(false) } }
+  return <Button icon={<FileExcelOutlined />} loading={busy} onClick={run}>Xuất Excel</Button>
 }
 
 /** Đánh dấu mục vừa dùng trong danh sách chọn (v3.5) */
@@ -108,13 +112,13 @@ export function ItemSelect({ value, onChange, kinds = ['VT'], disabled, style, o
   const recent = useRecent('item')
   const opts = useMemo(() => items
     .filter((i) => kinds.includes(i.kind) && (i.active || i.id === value) && (!onlyIds || onlyIds.includes(i.id)))
-    .map((i) => ({ value: i.id, label: `${i.code} – ${i.name}`, search: `${i.code} ${i.name}`.toLowerCase(), unit: unitName(i.unit_id) })), [items, kinds, value, onlyIds, unitName])
+    .map((i) => ({ value: i.id, label: `${i.code} – ${i.name}`, search: norm(`${i.code} ${i.name}`), unit: unitName(i.unit_id) })), [items, kinds, value, onlyIds, unitName])
   return (
     <>
       <Select
         open={pop} onOpenChange={setPop} showSearch value={value} disabled={disabled} style={{ minWidth: 220, ...style }} placeholder="Gõ mã hoặc tên"
         options={recent.first(opts)} onSearch={(s) => { text.current = s }}
-        filterOption={(input, o: any) => o.search.includes(input.toLowerCase())}
+        filterOption={optFilter}
         optionRender={(o: any) => <span>{recent.isRecent(o.value) && <RecentMark />}{o.label} <Typography.Text type="secondary">({o.data.unit})</Typography.Text></span>}
         onChange={(v) => onChange?.(v, items.find((i) => i.id === v))}
         popupRender={(menu) => <PopupFoot menu={menu} can={perm('catalog', 'edit') && !onlyIds} onAdd={() => { setPop(false); setAdd(text.current) }} path="/catalog/items" />}
@@ -138,9 +142,9 @@ export function ItemModal({ record, kinds, onClose, quick, readOnly, canEdit, na
   const kind = Form.useWatch('kind', form)
   const name = Form.useWatch('name', form) || ''
   const similar = useMemo(() => {
-    const words = name.toLowerCase().split(/\s+/).filter((w: string) => w.length > 1)
+    const words = norm(name).split(' ').filter((w: string) => w.length > 1)
     if (!words.length) return []
-    return items.filter((i) => i.id !== rec?.id && words.every((w: string) => i.name.toLowerCase().includes(w))).slice(0, 5)
+    return items.filter((i) => i.id !== rec?.id && words.every((w: string) => norm(i.name).includes(w))).slice(0, 5)
   }, [name, items, rec])
   const once = useSingleFlight()
   const save = () => once(doSave)
@@ -214,7 +218,7 @@ export function ImageField({ value = [], onChange, folder, max = 10, disabled, a
   const [urls, setUrls] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const { message } = AntApp.useApp()
-  useEffect(() => { if (value.length) signedUrls(value).then(setUrls) }, [value])
+  useEffect(() => { let live = true; if (value.length) signedUrls(value).then((x) => live && setUrls(x)); return () => { live = false } }, [value])
   return (
     <div>
       <Image.PreviewGroup>
@@ -248,7 +252,7 @@ export function ImageField({ value = [], onChange, folder, max = 10, disabled, a
 
 export function Thumbs({ paths = [], size = 40 }: { paths?: string[]; size?: number }) {
   const [urls, setUrls] = useState<Record<string, string>>({})
-  useEffect(() => { if (paths.length) signedUrls(paths).then(setUrls) }, [paths])
+  useEffect(() => { let live = true; if (paths.length) signedUrls(paths).then((x) => live && setUrls(x)); return () => { live = false } }, [paths])
   if (!paths.length) return null
   return <Image.PreviewGroup><Space size={4}>{paths.slice(0, 3).map((p) => <Image key={p} src={urls[p]} width={size} height={size} style={{ objectFit: 'cover', borderRadius: 3 }} />)}</Space></Image.PreviewGroup>
 }
@@ -320,7 +324,7 @@ export function ZoneSelect({ value, onChange, disabled, style, placeholder = 'V�
     return tree.roots.filter(keep).map(mk)
   }, [tree, value])
   return <TreeSelect showSearch allowClear value={value} onChange={onChange} disabled={disabled} style={{ minWidth: 180, ...style }} placeholder={placeholder}
-    treeData={data} treeNodeFilterProp="title" treeNodeLabelProp="full" popupMatchSelectWidth={false}
+    treeData={data} filterTreeNode={optFilter} treeNodeLabelProp="full" popupMatchSelectWidth={false}
     {...(multiple ? { multiple: true, treeCheckable: true, treeCheckStrictly: false, showCheckedStrategy: TreeSelect.SHOW_PARENT, maxTagCount: 'responsive' as const } : {})} />
 }
 
@@ -330,7 +334,7 @@ export function ZoneSelect({ value, onChange, disabled, style, placeholder = 'V�
 export function WiPicker({ value, onChange, disabled, style, placeholder = 'Gõ tên hạng mục, mã tầng, căn…' }: {
   value?: string; onChange?: (wiId?: string, wi?: any) => void; disabled?: boolean; style?: any; placeholder?: string
 }) {
-  const { workItems, tree, wiById } = useLookups()
+  const { workItems, tree, wiById, projectReady, projectErr, reload } = useLookups()
   const { perm } = useApp()
   const recent = useRecent('wi')
   const text = useRef('')
@@ -341,7 +345,7 @@ export function WiPicker({ value, onChange, disabled, style, placeholder = 'Gõ 
     return { value: w.id, label: `${w.name} · ${path}`, name: w.name, path, search: norm(`${w.code} ${w.name} ${path} ${tree.codePath(w.zone_id).replace(/\./g, ' ')}`) }
   }), [workItems, tree, value])
   return <><Select open={pop} onOpenChange={setPop} showSearch allowClear value={value} disabled={disabled} style={{ minWidth: 260, ...style }} placeholder={placeholder} options={recent.first(opts)} popupMatchSelectWidth={window.innerWidth < 992 || 460}
-    filterOption={(input, o: any) => norm(input).split(' ').every((t) => o.search.includes(t))}
+    filterOption={optFilter} notFoundContent={projectReady ? undefined : projectErr ? <a onClick={() => reload().catch(() => {})}>Chưa tải được hạng mục, bấm để tải lại</a> : 'Đang tải hạng mục…'}
     optionRender={(o: any) => <div>{recent.isRecent(o.value) && <RecentMark />}<b>{o.data.name}</b><div style={{ fontSize: 12, color: '#595959', whiteSpace: 'normal' }}>{o.data.path}</div></div>}
     onSearch={(s) => { text.current = s }} popupRender={(menu) => <PopupFoot menu={menu} can={perm('zone', 'edit')} onAdd={() => { setPop(false); setAdd(text.current) }} label="Thêm hạng mục, vị trí" path="/catalog/projects" />}
     onChange={(v) => onChange?.(v, v ? wiById(v) : undefined)} />
@@ -402,7 +406,8 @@ function ResizableTitle({ onResize, width: _w, ...rest }: any) {
 }
 const getPath = (r: any, di: any) => (Array.isArray(di) ? di.reduce((o, k) => o?.[k], r) : r?.[di])
 export type DCol = TableColumnType<any> & { sortValue?: (r: any) => any; noSort?: boolean }
-export function DataTable({ id, columns, scroll, ...rest }: Omit<TableProps<any>, 'columns'> & { id: string; columns: (DCol | false | null | undefined | '')[] }) {
+// load: kết quả của useLoad → đang tải / không tải được thì nói rõ, không hiện "Trống" (v3.6).
+export function DataTable({ id, columns, scroll, load, ...rest }: Omit<TableProps<any>, 'columns'> & { id: string; columns: (DCol | false | null | undefined | '')[]; load?: Load }) {
   const [widths, setWidths] = useState<Record<string, number>>(() => { try { return JSON.parse(localStorage.getItem('colw:' + id) || '{}') } catch { return {} } })
   const setW = (k: string, w: number) => setWidths((o) => { const n = { ...o, [k]: w }; try { localStorage.setItem('colw:' + id, JSON.stringify(n)) } catch { /* bỏ qua */ } return n })
   const cols = (columns.filter(Boolean) as any[]).map((c: any, i: number) => {
@@ -415,7 +420,21 @@ export function DataTable({ id, columns, scroll, ...rest }: Omit<TableProps<any>
       sortDirections: ['ascend', 'descend', 'ascend'] as any,
       onHeaderCell: () => ({ width, onResize: (w: number) => setW(key, w) }) }
   })
-  return <Table {...rest} columns={cols} components={{ header: { cell: ResizableTitle } }} tableLayout="fixed" scroll={{ x: 'max-content', ...scroll }} showSorterTooltip={false} />
+  return <Table {...(load && loadProps(load))} {...rest} columns={cols} components={{ header: { cell: ResizableTitle } }} tableLayout="fixed" scroll={{ x: 'max-content', ...scroll }} showSorterTooltip={false} />
+}
+
+/** Thuộc tính loading + chữ khi bảng trống, theo useLoad */
+export const loadProps = (l: Load) => ({
+  loading: { spinning: l.loading, delay: 200 },
+  locale: l.loading ? { emptyText: 'Đang tải…' } : l.err ? { emptyText: <LoadError load={l} /> } : undefined,
+})
+export function LoadError({ load }: { load: Load }) {
+  return <div style={{ padding: 16, textAlign: 'center' }}><Typography.Text type="danger">Không tải được: {load.err}</Typography.Text> <Button size="small" onClick={load.retry}>Thử lại</Button></div>
+}
+
+/** Mở thẳng địa chỉ của màn hình không có quyền (v3.6) */
+export function NoPerm() {
+  return <Typography.Paragraph type="secondary" style={{ padding: 24 }}>Bạn không có quyền xem màn hình này. Cần thì nhờ Quản trị tích quyền ở Hệ thống → Người dùng & phân quyền.</Typography.Paragraph>
 }
 
 export function NoProject() {

@@ -1,9 +1,8 @@
-import * as XLSX from 'xlsx'
-
 export type XCol = { title: string; key?: string; value?: (r: any) => any }
 
 // Xuất bảng ra file Excel (.xlsx). Chỉ ghi file, không đọc file từ ngoài.
-export function exportExcel(fileName: string, cols: XCol[], rows: any[], sheet = 'Dữ liệu') {
+export async function exportExcel(fileName: string, cols: XCol[], rows: any[], sheet = 'Dữ liệu') {
+  const XLSX = await import('xlsx')      // chỉ tải bộ ghi Excel khi bấm nút (v3.6)
   const data = rows.map((r) => {
     const o: Record<string, any> = {}
     cols.forEach((c) => { o[c.title] = c.value ? c.value(r) : r[c.key!] })

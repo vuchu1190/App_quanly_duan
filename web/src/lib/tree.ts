@@ -1,4 +1,4 @@
-import { norm } from './importer'
+import { norm } from './text'
 
 // Cây vị trí nhiều cấp (migration 007): Tháp → Tầng → Khu / Căn → Phòng …
 // Mỗi nhánh sâu bao nhiêu tùy ý; hạng mục gắn ở vị trí bất kỳ.

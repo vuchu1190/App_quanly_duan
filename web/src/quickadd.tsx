@@ -10,7 +10,7 @@ import { NumInput, RecentMark, ZoneSelect } from './components'
 import { enterToNext, useConfirmLeave, useSingleFlight } from './hotkeys'
 import { SMALL_CATALOGS } from './lib/constants'
 import { expenseTree } from './lib/cash'
-import { norm } from './lib/importer'
+import { norm, optFilter } from './lib/text'
 import { useRecent } from './lib/recent'
 import { sb, q } from './lib/supabase'
 
@@ -34,7 +34,7 @@ export function PopupFoot({ menu, can, onAdd, label = 'Thêm mới', path }: { m
       {can && <><Divider style={{ margin: '4px 0' }} />
         <Space size={0} style={{ width: '100%', justifyContent: 'space-between' }}>
           <Button type="link" icon={<PlusOutlined />} onClick={onAdd}>{label}</Button>
-          {path && <Button type="text" size="small" icon={<ExportOutlined />} onClick={() => { window.open(path, '_blank'); window.addEventListener('focus', () => reload(), { once: true }) }}>Mở danh mục</Button>}
+          {path && <Button type="text" size="small" icon={<ExportOutlined />} onClick={() => { window.open(path, '_blank'); window.addEventListener('focus', () => { reload().catch(() => {}) }, { once: true }) }}>Mở danh mục</Button>}
         </Space></>}
     </>
   )
@@ -95,7 +95,7 @@ export function QuickCatalogModal({ kind, name = '', onClose }: { kind: string; 
         else if (!codeEdited.current) form.setFieldValue('code', code(v.name ?? '', v.parent_id))
       }}>
         {def.fields.some((f) => f.type === 'parent') && <Form.Item name="parent_id" label="Nhóm" rules={[{ required: true, message: 'Chọn nhóm' }]}>
-          <Select showSearch optionFilterProp="label" options={parents.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}
+          <Select showSearch filterOption={optFilter} options={parents.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}
         <Form.Item name="name" label="Tên" rules={[{ required: true, whitespace: true, message: 'Nhập tên' },
           { validator: (_, v) => { const d = v && all.find((r) => norm(r.name) === norm(v)); return d ? Promise.reject(new Error(`Đã có "${d.name}" (mã ${d.code}), chọn trong danh sách`)) : Promise.resolve() } }]}><Input autoFocus /></Form.Item>
         <Form.Item name="code" label="Mã" extra="App gợi ý theo tên, sửa được" rules={[{ required: true, whitespace: true, message: 'Nhập mã' }]}><Input /></Form.Item>
@@ -178,7 +178,7 @@ export function CatalogSelect({ kind, value, onChange, filter, ...rest }: { kind
   return (
     <>
       <Select {...rest} open={pop} onOpenChange={setPop} showSearch value={value} onChange={(v) => onChange?.(v as string)} options={kind === 'crews' ? recent.first(opts) : opts}
-        onSearch={(s) => { text.current = s }} filterOption={(s, o: any) => o.search.includes(norm(s))}
+        onSearch={(s) => { text.current = s }} filterOption={optFilter}
         optionRender={(o) => <>{kind === 'crews' && recent.isRecent(o.value) && <RecentMark />}{o.label}</>}
         popupRender={(menu) => <PopupFoot menu={menu} can={can} onAdd={() => { setPop(false); setAdd(text.current) }} path={'/catalog/small?tab=' + kind} />} />
       {add !== null && <QuickCatalogModal kind={kind} name={add} onClose={(x) => { setAdd(null); if (x) onChange?.(x.id) }} />}
@@ -195,7 +195,7 @@ export function ExpenseSelect({ value, onChange, disabled }: { value?: string; o
   const [pop, setPop] = useState(false)          // đóng danh sách khi mở hộp tạo nhanh
   return (
     <>
-      <TreeSelect id="expense_category_id" open={pop} onOpenChange={setPop} value={value} onChange={(v) => onChange?.(v)} disabled={disabled} treeData={expenseTree(expenseCats)} treeDefaultExpandAll showSearch treeNodeFilterProp="title" style={{ width: '100%' }}
+      <TreeSelect id="expense_category_id" open={pop} onOpenChange={setPop} value={value} onChange={(v) => onChange?.(v)} disabled={disabled} treeData={expenseTree(expenseCats)} treeDefaultExpandAll showSearch filterTreeNode={optFilter} style={{ width: '100%' }}
         onSearch={(s) => { text.current = s }}
         popupRender={(menu) => <PopupFoot menu={menu} can={can} onAdd={() => { setPop(false); setAdd(text.current) }} path="/catalog/small?tab=exp" />} />
       {add !== null && <QuickCatalogModal kind="exp" name={add} onClose={(x) => { setAdd(null); if (x) onChange?.(x.id) }} />}

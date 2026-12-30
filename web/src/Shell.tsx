@@ -1,59 +1,95 @@
-import { useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { App as AntApp, Button, Card, Drawer, Form, Grid, Input, Layout, Menu, Modal, Select, Space, Spin, Tabs, Typography } from 'antd'
+import { Alert, App as AntApp, Button, Card, Drawer, Form, Grid, Input, Layout, Menu, Modal, Select, Space, Spin, Tabs, Typography } from 'antd'
 import {
   DashboardOutlined, AppstoreOutlined, ShoppingCartOutlined, InboxOutlined, ToolOutlined, AreaChartOutlined,
   WalletOutlined, BarChartOutlined, SettingOutlined, MenuOutlined, LogoutOutlined, ImportOutlined, ExportOutlined, KeyOutlined,
 } from '@ant-design/icons'
-import { configured, rpc, sb } from './lib/supabase'
-import { useApp } from './context'
-import { NoProject } from './components'
-import Dashboard from './pages/Dashboard'
-import Items from './pages/catalog/Items'
-import ProjectTree from './pages/catalog/ProjectTree'
-import SmallCatalogs from './pages/catalog/SmallCatalogs'
-import PoList from './pages/po/PoList'
-import PoForm from './pages/po/PoForm'
-import StockList from './pages/stock/StockList'
-import StockForm from './pages/stock/StockForm'
-import AssetRegister from './pages/assets/AssetRegister'
-import AssetCardForm from './pages/assets/AssetCardForm'
-import AssetVoucherList from './pages/assets/AssetVoucherList'
-import AssetVoucherForm from './pages/assets/AssetVoucherForm'
-import CashList from './pages/cash/CashList'
-import CashForm from './pages/cash/CashForm'
-import StockReport from './pages/reports/StockReport'
-import IssueReport from './pages/reports/IssueReport'
-import ReturnCancelReport from './pages/reports/ReturnCancelReport'
-import SupplyReport from './pages/reports/SupplyReport'
-import CashReport from './pages/reports/CashReport'
-import Users from './pages/system/Users'
-import FiscalYears from './pages/system/FiscalYears'
-import OpeningBalances from './pages/system/OpeningBalances'
-import Numbering from './pages/system/Numbering'
-import Locks from './pages/system/Locks'
-import AuditLog from './pages/system/AuditLog'
-import Data from './pages/system/Data'
+import { configured, rpc, sb, viError } from './lib/supabase'
+import { LEAVE, passLeave, pendingEdit } from './lib/leave'
+import { useApp, useLookups } from './context'
+import { NoPerm, NoProject } from './components'
+import { ErrorBoundary } from './boundary'
 import { BackupProvider } from './backupctx'
-import PrintPage from './pages/print/PrintPage'
-import ProgressUpdate from './pages/progress/ProgressUpdate'
-import ProgressReport from './pages/reports/ProgressReport'
+
+// Mỗi màn hình tải riêng nên mở app nhẹ; mở xong thì tải sẵn phần còn lại lúc rảnh, bấm menu vẫn nhanh (v3.6)
+const loaders: (() => Promise<any>)[] = []
+const page = (load: () => Promise<{ default: any }>) => { loaders.push(load); return lazy(load) }
+const Dashboard = page(() => import('./pages/Dashboard'))
+const Items = page(() => import('./pages/catalog/Items'))
+const ProjectTree = page(() => import('./pages/catalog/ProjectTree'))
+const SmallCatalogs = page(() => import('./pages/catalog/SmallCatalogs'))
+const PoList = page(() => import('./pages/po/PoList'))
+const PoForm = page(() => import('./pages/po/PoForm'))
+const StockList = page(() => import('./pages/stock/StockList'))
+const StockForm = page(() => import('./pages/stock/StockForm'))
+const AssetRegister = page(() => import('./pages/assets/AssetRegister'))
+const AssetCardForm = page(() => import('./pages/assets/AssetCardForm'))
+const AssetVoucherList = page(() => import('./pages/assets/AssetVoucherList'))
+const AssetVoucherForm = page(() => import('./pages/assets/AssetVoucherForm'))
+const CashList = page(() => import('./pages/cash/CashList'))
+const CashForm = page(() => import('./pages/cash/CashForm'))
+const StockReport = page(() => import('./pages/reports/StockReport'))
+const IssueReport = page(() => import('./pages/reports/IssueReport'))
+const ReturnCancelReport = page(() => import('./pages/reports/ReturnCancelReport'))
+const SupplyReport = page(() => import('./pages/reports/SupplyReport'))
+const CashReport = page(() => import('./pages/reports/CashReport'))
+const Users = page(() => import('./pages/system/Users'))
+const FiscalYears = page(() => import('./pages/system/FiscalYears'))
+const OpeningBalances = page(() => import('./pages/system/OpeningBalances'))
+const Numbering = page(() => import('./pages/system/Numbering'))
+const Locks = page(() => import('./pages/system/Locks'))
+const AuditLog = page(() => import('./pages/system/AuditLog'))
+const Data = page(() => import('./pages/system/Data'))
+const PrintPage = page(() => import('./pages/print/PrintPage'))
+const ProgressUpdate = page(() => import('./pages/progress/ProgressUpdate'))
+const ProgressReport = page(() => import('./pages/reports/ProgressReport'))
+const Waiting = <div style={{ padding: 48, textAlign: 'center' }}><Spin /></div>
 
 export default function Shell() {
-  const { session, loading, profile, recovery } = useApp()
+  const { session, loading, loadErr, profile, recovery, reload } = useApp()
   const loc = useLocation()
   if (!configured) return <SetupHelp />
   if (loading) return <div style={{ padding: 80, textAlign: 'center' }}><Spin size="large" /></div>
   if (!session) return <Login />
+  if (loadErr && !profile) return <LoadFailed err={loadErr} onRetry={reload} />
   if (profile?.must_change_password || recovery) return <ChangePasswordPage />
-  if (loc.pathname.startsWith('/print/')) return <Routes><Route path="/print/:kind/:id" element={<PrintPage />} /></Routes>
+  if (loc.pathname.startsWith('/print/')) return <Suspense fallback={Waiting}><Routes><Route path="/print/:kind/:id" element={<PrintPage />} /></Routes></Suspense>
   return <BackupProvider><MainLayout /></BackupProvider>
+}
+
+function LoadFailed({ err, onRetry }: { err: string; onRetry: () => Promise<void> }) {
+  const [msg, setMsg] = useState(err), [busy, setBusy] = useState(false)
+  const run = async () => { setBusy(true); try { await onRetry() } catch (e: any) { setMsg(e.message) } finally { setBusy(false) } }
+  return <div style={{ maxWidth: 420, margin: '80px auto', padding: 16 }}><Alert type="warning" showIcon message="Chưa tải được dữ liệu" description={msg} action={<Button type="primary" loading={busy} onClick={run}>Thử lại</Button>} /></div>
+}
+
+// Đổi dự án khi đang mở một phiếu: về danh sách của phiếu đó; đang ở phiếu mới thì ở lại (bỏ các tham số của dự án cũ)
+export function pathAfterSwitch(path: string, search: string): string | null {
+  const m = path.match(/^(\/(?:po|stock|cash|assets\/card|assets\/vouchers))\/([^/]+)$/)
+  if (!m) return null
+  if (m[2] !== 'new') return m[1] === '/assets/card' ? '/assets' : m[1]
+  const type = new URLSearchParams(search).get('type')
+  return path + (type ? '?type=' + type : '')
 }
 
 function MainLayout() {
   const { perm, isAdmin, projects, projectId, setProjectId, profile, projectId: pid, years, year, setYear } = useApp()
   const nav = useNavigate()
   const loc = useLocation()
+  const { modal } = AntApp.useApp()
+  const { catErr, reload: reloadLk } = useLookups()
+  useEffect(() => { const t = setTimeout(() => loaders.forEach((l) => l().catch(() => {})), 3000); return () => clearTimeout(t) }, [])
+  // Đang nhập / sửa dở thì hỏi trước; phiếu mới được giữ ở dự án cũ (v3.6)
+  const switchProject = (id: string) => {
+    const go = () => { passLeave(); const to = pathAfterSwitch(loc.pathname, loc.search); setProjectId(id); if (to) nav(to, { replace: true }) }
+    const p = pendingEdit(), name = (x: string | null) => projects.find((y) => y.id === x)?.code
+    if (!p) return go()
+    modal.confirm(p.kept
+      ? { title: `Đổi sang ${name(id)}?`, okText: 'Đổi dự án', cancelText: 'Ở lại nhập tiếp', onOk: go, content: `Phiếu đang nhập được giữ ở ${name(projectId)} trên máy này. Quay lại ${name(projectId)}, tạo phiếu cùng loại thì app hỏi Nhập tiếp.` }
+      : { ...LEAVE, onOk: go })
+  }
   const screens = Grid.useBreakpoint()
   const mobile = !screens.lg
   const [drawer, setDrawer] = useState(false)
@@ -102,6 +138,8 @@ function MainLayout() {
     ].filter(Boolean) },
   ].filter(Boolean)
 
+  // Màn hình chỉ mở khi có quyền Xem, đúng như menu (dữ liệu thật vẫn do cơ sở dữ liệu chặn)
+  const see = (...mods: string[]) => (el: ReactNode) => (isAdmin || mods.some((m) => perm(m, 'view')) ? el : <NoPerm />)
   const selected = loc.pathname + (loc.pathname === '/stock' && loc.search ? loc.search : '')
   const menu = <Menu mode="inline" items={items} selectedKeys={[selected]} defaultOpenKeys={mobile ? [] : ['stock']}
     onClick={(e) => { nav(e.key); setDrawer(false) }} style={{ borderInlineEnd: 0 }} />
@@ -114,7 +152,7 @@ function MainLayout() {
       <Layout>
         <Layout.Header className="no-print" style={{ background: '#fff', padding: '0 12px', display: 'flex', alignItems: 'center', gap: 8, borderBottom: '1px solid #eee', height: 52 }}>
           {mobile && <Button icon={<MenuOutlined />} onClick={() => setDrawer(true)} />}
-          <Select value={projectId ?? undefined} onChange={setProjectId} style={{ minWidth: mobile ? 150 : 260 }} placeholder="Chọn dự án"
+          <Select value={projectId ?? undefined} onChange={switchProject} style={{ minWidth: mobile ? 150 : 260 }} placeholder="Chọn dự án"
             options={projects.map((p) => ({ value: p.id, label: `${p.code} – ${p.name}` }))} />
           <Select value={year} onChange={setYear} style={{ width: mobile ? 84 : 120 }} title="Năm tài chính"
             options={[...years].reverse().map((y) => ({ value: y, label: mobile ? String(y) : `Năm ${y}` }))} />
@@ -124,38 +162,41 @@ function MainLayout() {
           <Button icon={<LogoutOutlined />} onClick={() => sb.auth.signOut()} title="Đăng xuất" />
         </Layout.Header>
         <Layout.Content className="content">
-          {!pid && !isAdmin && loc.pathname !== '/' ? <NoProject /> : (
-            <Routes>
+          {!pid && !isAdmin && loc.pathname !== '/' ? <NoProject /> : catErr ? <LoadFailed err={catErr} onRetry={reloadLk} /> : (
+            <ErrorBoundary path={loc.pathname}><Suspense fallback={Waiting}>
+            {/* key = dự án: đổi dự án thì mở lại màn hình từ đầu, không dính số liệu của dự án cũ */}
+            <Routes key={pid ?? '-'}>
               <Route path="/" element={<Dashboard />} />
-              <Route path="/catalog/items" element={<Items />} />
-              <Route path="/catalog/projects" element={<ProjectTree />} />
-              <Route path="/catalog/small" element={<SmallCatalogs />} />
-              <Route path="/po" element={<PoList />} />
-              <Route path="/po/:id" element={<PoForm key={loc.pathname} />} />
-              <Route path="/stock" element={<StockList />} />
-              <Route path="/stock/:id" element={<StockForm key={loc.pathname + loc.search} />} />
-              <Route path="/assets" element={<AssetRegister />} />
-              <Route path="/assets/card/:id" element={<AssetCardForm key={loc.pathname} />} />
-              <Route path="/assets/vouchers" element={<AssetVoucherList />} />
-              <Route path="/assets/vouchers/:id" element={<AssetVoucherForm key={loc.pathname + loc.search} />} />
-              <Route path="/cash" element={<CashList />} />
-              <Route path="/cash/:id" element={<CashForm key={loc.pathname + loc.search} />} />
-              <Route path="/reports/stock" element={<StockReport />} />
-              <Route path="/reports/issue" element={<IssueReport />} />
-              <Route path="/reports/return-cancel" element={<ReturnCancelReport />} />
-              <Route path="/reports/supply" element={<SupplyReport />} />
-              <Route path="/reports/cash" element={<CashReport />} />
-              <Route path="/progress/update" element={<ProgressUpdate />} />
-              <Route path="/reports/progress" element={<ProgressReport />} />
-              <Route path="/system/users" element={<Users />} />
-              <Route path="/system/locks" element={<Locks />} />
-              <Route path="/system/numbering" element={<Numbering />} />
-              <Route path="/system/years" element={<FiscalYears />} />
-              <Route path="/system/opening" element={<OpeningBalances />} />
-              <Route path="/system/log" element={<AuditLog />} />
+              <Route path="/catalog/items" element={see('catalog')(<Items />)} />
+              <Route path="/catalog/projects" element={see('zone')(<ProjectTree />)} />
+              <Route path="/catalog/small" element={see('catalog')(<SmallCatalogs />)} />
+              <Route path="/po" element={see('po')(<PoList />)} />
+              <Route path="/po/:id" element={see('po')(<PoForm key={loc.pathname} />)} />
+              <Route path="/stock" element={see('stock')(<StockList />)} />
+              <Route path="/stock/:id" element={see('stock', 'system')(<StockForm key={loc.pathname + loc.search} />)} />
+              <Route path="/assets" element={see('asset')(<AssetRegister />)} />
+              <Route path="/assets/card/:id" element={see('asset', 'system')(<AssetCardForm key={loc.pathname} />)} />
+              <Route path="/assets/vouchers" element={see('asset')(<AssetVoucherList />)} />
+              <Route path="/assets/vouchers/:id" element={see('asset')(<AssetVoucherForm key={loc.pathname + loc.search} />)} />
+              <Route path="/cash" element={see('cash')(<CashList />)} />
+              <Route path="/cash/:id" element={see('cash', 'system')(<CashForm key={loc.pathname + loc.search} />)} />
+              <Route path="/reports/stock" element={see('report')(<StockReport />)} />
+              <Route path="/reports/issue" element={see('report')(<IssueReport />)} />
+              <Route path="/reports/return-cancel" element={see('report')(<ReturnCancelReport />)} />
+              <Route path="/reports/supply" element={see('report')(<SupplyReport />)} />
+              <Route path="/reports/cash" element={see('cash')(<CashReport />)} />
+              <Route path="/progress/update" element={see('progress')(<ProgressUpdate />)} />
+              <Route path="/reports/progress" element={see('report')(<ProgressReport />)} />
+              <Route path="/system/users" element={see()(<Users />)} />
+              <Route path="/system/locks" element={see('lock')(<Locks />)} />
+              <Route path="/system/numbering" element={see('system')(<Numbering />)} />
+              <Route path="/system/years" element={see('lock', 'system')(<FiscalYears />)} />
+              <Route path="/system/opening" element={see('system')(<OpeningBalances />)} />
+              <Route path="/system/log" element={see('system')(<AuditLog />)} />
               <Route path="/system/data" element={<Data />} />
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>
+            </Suspense></ErrorBoundary>
           )}
         </Layout.Content>
       </Layout>
@@ -168,9 +209,9 @@ function MainLayout() {
       {perm('stock', 'edit') && <nav className="bottom-nav no-print">
         <Link to="/stock/new?type=NK"><ImportOutlined />Nhập kho</Link>
         <Link to="/stock/new?type=XK"><ExportOutlined />Xuất thi công</Link>
-        <Link to="/progress/update"><AreaChartOutlined />Tiến độ</Link>
-        <Link to="/assets"><ToolOutlined />Tài sản</Link>
-        <Link to="/reports/stock"><InboxOutlined />Tồn kho</Link>
+        {perm('progress', 'view') && <Link to="/progress/update"><AreaChartOutlined />Tiến độ</Link>}
+        {perm('asset', 'view') && <Link to="/assets"><ToolOutlined />Tài sản</Link>}
+        {perm('report', 'view') && <Link to="/reports/stock"><InboxOutlined />Tồn kho</Link>}
       </nav>}
     </Layout>
   )
@@ -209,7 +250,7 @@ function Login() {
         if (error) throw error
         message.success('Đã gửi email đặt lại mật khẩu')
       }
-    } catch (e: any) { message.error(/Invalid login/.test(e.message) ? 'Sai email hoặc mật khẩu' : e.message) } finally { setBusy(false) }
+    } catch (e: any) { message.error(viError(e.message)) } finally { setBusy(false) }
   }
   return (
     <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', padding: 16 }}>

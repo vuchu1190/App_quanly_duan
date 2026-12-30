@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { App as AntApp, DatePicker, Drawer, Input, Select, Typography } from 'antd'
+import { useMemo, useState } from 'react'
+import { DatePicker, Drawer, Input, Select, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { ROW_SELECTED_BG, ReportKeys, useRowKeys } from '../../hotkeys'
 import { useApp, useLookups, useYearRange } from '../../context'
@@ -7,13 +7,14 @@ import { ExcelButton, NoProject, PageHeader, DataTable } from '../../components'
 import { ITEM_CATS, STOCK_TYPES } from '../../lib/constants'
 import { fmtDate, fmtQty, toISO } from '../../lib/format'
 import { fetchAll, sb } from '../../lib/supabase'
+import { useLoad } from '../../lib/load'
+import { hit } from '../../lib/text'
 
 // Tồn kho dự án + nhập xuất tồn theo kỳ; bấm vật tư mở thẻ kho
 export default function StockReport() {
   const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
   const { projectId, project } = useApp()
   const { itemById, unitName, crews, zoneById } = useLookups()
-  const { message } = AntApp.useApp()
   // v3.0: lọc trong năm tài chính đang chọn (năm khác: cả năm)
   const [range, setRange, outYear] = useYearRange(() => [dayjs().startOf('month'), dayjs()])
   const [cat, setCat] = useState<string>()
@@ -23,11 +24,8 @@ export default function StockReport() {
   const [sel, setSel] = useState<string | null>(null)   // vật tư đang chọn: ↑ ↓ chọn, Enter / F1 mở thẻ kho
   const from = toISO(range?.[0]) || '1900-01-01', to = toISO(range?.[1]) || '2999-12-31'
 
-  useEffect(() => {
-    if (!project?.warehouse_id) return
-    fetchAll(() => sb.from('stock_moves').select('*').eq('warehouse_id', project.warehouse_id).lte('date', to).order('date').order('no'))
-      .then(setMoves).catch((e) => message.error(e.message))
-  }, [project?.warehouse_id, to])
+  const load = useLoad(project?.warehouse_id && (() => fetchAll(() => sb.from('stock_moves').select('*').eq('warehouse_id', project.warehouse_id).lte('date', to).order('date').order('no').order('line_id'))),
+    [project?.warehouse_id, to], setMoves)
 
   const rows = useMemo(() => {
     const m = new Map<string, any>()
@@ -40,7 +38,7 @@ export default function StockReport() {
       m.set(x.item_id, r)
     }
     return [...m.values()].map((r) => ({ ...r, item: itemById(r.item_id) }))
-      .filter((r) => r.item && (!cat || r.item.category === cat) && (!text || `${r.item.code} ${r.item.name}`.toLowerCase().includes(text.toLowerCase())))
+      .filter((r) => r.item && (!cat || r.item.category === cat) && hit(text, r.item.code, r.item.name))
       .sort((a, b) => a.item.code.localeCompare(b.item.code))
   }, [moves, from, cat, text, itemById])
 
@@ -72,7 +70,7 @@ export default function StockReport() {
         <Select allowClear placeholder="Phân loại" style={{ width: 130 }} value={cat} onChange={setCat} options={Object.entries(ITEM_CATS).map(([value, label]) => ({ value, label }))} />
         <Input.Search allowClear placeholder="Tìm vật tư" style={{ width: 200 }} onChange={(e) => setText(e.target.value)} />
       </div>}
-      <DataTable id="stock-report-1" rowKey="item_id" size="small" dataSource={rows} onRow={(r: any) => ({ onClick: () => setSel(r.item_id), style: { background: r.item_id === sel ? ROW_SELECTED_BG : undefined } })} pagination={{ pageSize: 50 }} scroll={{ x: true }}
+      <DataTable id="stock-report-1" load={load} rowKey="item_id" size="small" dataSource={rows} onRow={(r: any) => ({ onClick: () => setSel(r.item_id), style: { background: r.item_id === sel ? ROW_SELECTED_BG : undefined } })} pagination={{ pageSize: 50 }} scroll={{ x: true }}
         columns={[
           { title: 'Mã', key: 'code', sortValue: (r: any) => r.item.code, render: (_, r) => <a onClick={() => setCard(r.item_id)}>{r.item.code}</a> },
           { title: 'Tên vật tư', key: 'name', width: 240, sortValue: (r: any) => r.item.name, render: (_, r) => <a onClick={() => setCard(r.item_id)}>{r.item.name}</a> },

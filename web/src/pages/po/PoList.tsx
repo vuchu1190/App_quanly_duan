@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { App as AntApp, DatePicker, Input, Progress, Select, Tag, Typography } from 'antd'
+import { DatePicker, Input, Progress, Select, Tag, Typography } from 'antd'
 import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable, ZoneSelect } from '../../components'
 import { BulkSubmit, ImportButton, useBulkDelete } from '../../importui'
@@ -10,6 +10,8 @@ import { PO_STATUS, PO_TYPES } from '../../lib/constants'
 import { fmtDate, fmtPct, fmtQty, toISO } from '../../lib/format'
 import { sb, fetchAll } from '../../lib/supabase'
 import { lineSupply, sumSupply } from '../../lib/po'
+import { useLoad } from '../../lib/load'
+import { hit } from '../../lib/text'
 
 // Xóa PO (v2.5): mọi trạng thái, trừ PO đã có phiếu nhập (rec > 0). DB kiểm lại cả phiếu Nháp gắn PO.
 export const poDeleteOptions = (everyone: boolean) => ({
@@ -20,7 +22,6 @@ export const poDeleteOptions = (everyone: boolean) => ({
 export default function PoList() {
   const { projectId, perm } = useApp()
   const { userName, itemById, wiById, unitName, tree } = useLookups()
-  const { message } = AntApp.useApp()
   const nav = useNavigate()
   const [pos, setPos] = useState<any[]>([])
   const [lines, setLines] = useState<any[]>([])
@@ -35,25 +36,21 @@ export default function PoList() {
   const [showFilter, setShowFilter] = useState(false)
   const imp = useImports()
 
-  useEffect(() => {
-    if (!projectId) return
-    Promise.all([
-      fetchAll(() => sb.from('pos').select('*').eq('project_id', projectId).order('date', { ascending: false }).order('no', { ascending: false })),
+  const load = useLoad(projectId && (() => Promise.all([
+      fetchAll(() => sb.from('pos').select('*').eq('project_id', projectId).order('date', { ascending: false }).order('no', { ascending: false }).order('id')),
       fetchAll(() => sb.from('po_line_progress').select('*').eq('project_id', projectId).order('id')),
-    ]).then(([p, l]) => { setPos(p); setLines(l) }).catch((e) => message.error(e.message))
-  }, [projectId, tick])
+    ])), [projectId, tick], ([p, l]) => { setPos(p); setLines(l) })
 
   const inZone = useMemo(() => (zone ? tree.subtree(zone) : null), [zone, tree])
-  const kw = text.trim().toLowerCase()
   const rows = useMemo(() => pos.filter((p) => (!status || p.status === status) && (!type || p.po_type === type)
-    && (!kw || `${p.no} ${p.basis ?? ''}`.toLowerCase().includes(kw))
+    && hit(text, p.no, p.basis)
     && (!range?.[0] || (p.date >= toISO(range[0]) && p.date <= toISO(range[1])))
     && (!inZone || lines.some((l) => l.po_id === p.id && inZone.has(l.zone_id)))).map((p) => {
     const ls = lines.filter((l) => l.po_id === p.id)
     const need = ls.map((l) => l.need_date).filter(Boolean).sort()[0]
     const rec = ls.reduce((s, l) => s + Number(l.received || 0), 0)
     return { ...p, n: ls.length, pct: sumSupply(ls).pct, need, rec }
-  }), [pos, lines, status, type, inZone, kw, range])
+  }), [pos, lines, status, type, inZone, text, range])
 
   const selLines = lines.filter((l) => l.po_id === selected).sort((a, b) => a.sort - b.sort)
   const cur = rows.find((r) => r.id === selected)
@@ -87,9 +84,9 @@ export default function PoList() {
         <Select allowClear placeholder="Loại PO" style={{ width: 130 }} value={type} onChange={setType} options={Object.entries(PO_TYPES).map(([value, label]) => ({ value, label }))} />
         <ZoneSelect value={zone} onChange={setZone} style={{ width: 220 }} placeholder="Vị trí (gồm vị trí con)" />
       </div> : <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
-        Kỳ {range?.[0] ? `${fmtDate(range[0])} – ${fmtDate(range[1])}` : 'tất cả'}{status ? ` · ${PO_STATUS[status].text}` : ''}{type ? ` · ${PO_TYPES[type]}` : ''}{zone ? ` · ${tree.path(zone)}` : ''}{kw ? ` · tìm "${text.trim()}"` : ''} · bấm F5 để lọc
+        Kỳ {range?.[0] ? `${fmtDate(range[0])} – ${fmtDate(range[1])}` : 'tất cả'}{status ? ` · ${PO_STATUS[status].text}` : ''}{type ? ` · ${PO_TYPES[type]}` : ''}{zone ? ` · ${tree.path(zone)}` : ''}{text.trim() ? ` · tìm "${text.trim()}"` : ''} · bấm F5 để lọc
       </Typography.Text>}
-      <DataTable id="po-list" rowKey="id" size="small" dataSource={rows} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
+      <DataTable id="po-list" load={load} rowKey="id" size="small" dataSource={rows} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
         onRow={(r) => ({ onClick: () => setSelected(r.id), onDoubleClick: () => nav('/po/' + r.id), style: { cursor: 'pointer', background: r.id === selected ? ROW_SELECTED_BG : undefined } })}
         columns={[
           { title: 'Số PO', dataIndex: 'no', render: (v, r) => <a onClick={() => nav('/po/' + r.id)}>{v}</a> },
@@ -105,7 +102,7 @@ export default function PoList() {
       <RowKeyHint />
       {selected && <>
         <Typography.Title level={5} style={{ marginTop: 12 }}>Dòng của PO đang chọn</Typography.Title>
-        <DataTable id="po-list-lines" rowKey="id" size="small" dataSource={selLines} pagination={false} columns={[
+        <DataTable id="po-list-lines" load={load} rowKey="id" size="small" dataSource={selLines} pagination={false} columns={[
           { title: 'Vị trí', key: 'zone', width: 240, sortValue: (l: any) => tree.path(l.zone_id), render: (_: any, l: any) => tree.path(l.zone_id) },
           { title: 'Hạng mục', key: 'wi', sortValue: (l: any) => wiById(l.work_item_id)?.name, render: (_: any, l: any) => wiById(l.work_item_id)?.name },
           { title: 'Vật tư', key: 'item', width: 240, sortValue: (l: any) => itemById(l.item_id)?.code, render: (_: any, l: any) => { const i = itemById(l.item_id); return i && `${i.code} – ${i.name}` } },

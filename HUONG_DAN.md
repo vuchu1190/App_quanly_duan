@@ -9,7 +9,7 @@ App gồm 2 phần, giống một cửa hàng: **Supabase** là cái kho (lưu d
    - Database password: đặt mật khẩu mạnh và cất giữ (app không cần, chỉ để quản trị).
 2. Đợi dự án tạo xong, vào **SQL Editor → New query**:
    - Mở file `supabase/migrations/001_schema.sql`, copy toàn bộ, dán vào, bấm **Run**.
-   - Làm tương tự lần lượt với `002_storage.sql`, `003_images_optional.sql`, `004_progress.sql`, `005_admin_users.sql`, `006_voucher_delete.sql`, `007_zone_tree.sql`, `008_drop_drawings.sql`, `009_voucher_rules.sql`, `010_permissions.sql`, `011_numbering.sql`, `012_no_approval.sql`, `013_asset_register.sql`, `014_catalog_delete.sql`, `015_edit_posted.sql`, `016_fiscal_year.sql`, `017_delete_posted.sql`, `018_backup.sql`, `019_purge.sql`, `020_checks.sql`. Mỗi file chỉ chạy **một lần**.
+   - Làm tương tự lần lượt với `002_storage.sql`, `003_images_optional.sql`, `004_progress.sql`, `005_admin_users.sql`, `006_voucher_delete.sql`, `007_zone_tree.sql`, `008_drop_drawings.sql`, `009_voucher_rules.sql`, `010_permissions.sql`, `011_numbering.sql`, `012_no_approval.sql`, `013_asset_register.sql`, `014_catalog_delete.sql`, `015_edit_posted.sql`, `016_fiscal_year.sql`, `017_delete_posted.sql`, `018_backup.sql`, `019_purge.sql`, `020_checks.sql`, `021_po_save.sql`. Mỗi file chỉ chạy **một lần**.
 3. Vào **Project Settings → API** (hoặc **Connect**), copy 2 giá trị:
    - `Project URL` (dạng `https://xxxx.supabase.co`)
    - `anon public` key (chuỗi dài bắt đầu bằng `eyJ...` hoặc `sb_publishable_...`). Khóa này được phép nằm trong web; dữ liệu đã được khóa theo quyền ở cơ sở dữ liệu.
@@ -106,6 +106,7 @@ Không còn vai trò theo chức vụ. Quản trị vào **Hệ thống → Ngư
   - Tiến độ: Xóa = sửa / xóa lần cập nhật đã nhập.
   - Hệ thống: Sửa = nhập / sửa **Số dư đầu kỳ** của dự án được làm việc (từ v3.0; trước chỉ Quản trị). Năm tài chính chỉ Quản trị.
 - Tích Sửa / Xóa tự tích Xem; bỏ Xem thì bỏ hết quyền của phân hệ đó.
+- Gõ thẳng địa chỉ của màn hình không có quyền Xem: app báo "Bạn không có quyền xem màn hình này" (từ v3.6; trước hiện bảng trống).
 - Quản trị luôn toàn quyền. **Người dùng & phân quyền** chỉ Quản trị làm (tránh người dùng tự nâng quyền).
 - Khi chạy `010_permissions.sql` + `012_no_approval.sql`, vai trò cũ tự đổi sang dấu tích tương đương (ghi trong đầu file; Chỉ huy trưởng được thêm Sửa ở Phiếu kho, CCDC, Quỹ để vẫn bỏ ghi sổ được). Nên mở lại từng người để rà.
 
@@ -135,6 +136,10 @@ Mỗi phiếu / thẻ / PO / mục danh mục có 2 chế độ: **Xem** (ô nh�
 | Esc | — | Đang Xem: về danh sách. Đang Sửa: có thay đổi chưa ghi thì hỏi "Thoát mà không ghi?", rồi về danh sách |
 | ↑ ↓ / Space / Enter | Chọn dòng / tích chọn / mở | Enter: sang ô tiếp theo, bôi chọn sẵn nội dung; ở ô cuối dòng vật tư thì thêm dòng |
 
+**Rời màn hình khi đang sửa dở (từ v3.6)**: bấm menu, nút Back, đổi dự án hay đóng trình duyệt cũng hỏi như bấm Esc. Phiếu **mới** được giữ lại nên bấm menu thì đi luôn; **đổi dự án** thì app hỏi, phiếu dở ở lại dự án cũ (không chuyển sang dự án mới).
+
+**Tìm kiếm (từ v3.6)**: mọi ô tìm, ô chọn đều gõ được không dấu, không cần đúng thứ tự. Ví dụ gõ `da volakas` hay `volakas da` đều ra "Đá Volakas".
+
 Trên laptop có phím Fn: bấm Fn + F1… nếu máy không nhận. Trên điện thoại không có phím F, vẫn bấm nút như thường.
 
 ## 4d2. Nhập liệu nhanh (từ v3.5)
@@ -144,6 +149,8 @@ Trên laptop có phím Fn: bấm Fn + F1… nếu máy không nhận. Trên đi�
 - **Vừa dùng gần đây**: 8 tổ đội, vật tư, hạng mục dùng ở phiếu ghi gần nhất nằm đầu danh sách chọn (có hình đồng hồ), nhớ riêng từng người, từng dự án, trên trình duyệt đó.
 - **Giữ phiếu đang nhập dở**: phiếu **mới** (kho, quỹ, PO, bàn giao) chưa ghi mà mất mạng, đóng trình duyệt, chuyển màn hình thì lần sau mở phiếu mới cùng loại, app hỏi **Nhập tiếp** hay **Bỏ**. Giữ 7 ngày trên máy đó; bấm Esc → Thoát là bỏ. Không áp dụng khi sửa phiếu đang có. Chỉ nằm trên máy đang dùng, máy khác không thấy.
 - **Tạo danh mục ngay trong phiếu**: cuối danh sách của ô chọn có **+ Thêm mới** (vật tư, đơn vị tính, tổ đội, lý do hủy, danh mục chi phí, kho cấp, hạng mục kèm vị trí). Tên đang gõ được điền sẵn, app gợi ý mã; **F3** ghi thì mục mới được chọn luôn, phiếu giữ nguyên. **Mở danh mục** mở bảng danh mục ở thẻ mới, quay lại thì danh sách tự nạp. Cần tích Sửa ở Danh mục (hạng mục: Sửa ở Dự án, vị trí, hạng mục; kho: chỉ Quản trị). Phiếu bàn giao thiếu thẻ: **Tạo thẻ mới** → ghi thẻ → Esc quay về phiếu, bấm Nhập tiếp.
+- **Mạng yếu (từ v3.6)**: PO ghi trọn gói, đứt mạng giữa chừng thì không có PO thiếu dòng, bấm Ghi lại vẫn là PO đó. Không tải được dữ liệu thì bảng báo "Không tải được… Thử lại", không hiện "Trống".
+- Danh mục người khác vừa thêm: tự nạp khi quay lại app sau 10 phút, hoặc bấm tải lại trang.
 - Kho thêm tay (Danh mục khác → Kho, hoặc trong PO) là **kho cấp hàng**, chọn được ở ô Kho cấp của PO; kho dự án do app tự tạo theo dự án.
 
 ## 4e. Năm tài chính (từ v3.0)
@@ -227,3 +234,4 @@ Bản v2.0–v2.2 có lịch sử git riêng (trước khi đưa code lên GitHu
 | v3.4 | 30/12/2026 | Sửa lỗi sau đợt test toàn app. **Ô số kiểu Việt Nam** (12,5 / 1.200) ở mọi màn hình; **chống bấm trùng** khi Ghi; cảnh báo tồn âm cộng mọi dòng, trả lại vượt số đã nhận, trùng số phiếu Tổng kho; **% cấp và Còn thiếu** không bù trừ giữa các dòng; Tổng quan có **Phiếu Nháp chưa ghi sổ**; danh sách phiếu kho thêm cột Vật tư, Diễn giải, tổng chỉ cộng phiếu đã ghi sổ; Sổ quỹ xếp thu trước chi; bản in đúng tên công ty; **điện thoại: mỗi dòng vật tư là một thẻ**, nút Ghi ở cuối. Cơ sở dữ liệu: PO tự tính lại trạng thái, % theo KL thiết kế mới, chặn lẫn dự án, chặn ghi đè khi hai người cùng sửa, khóa sổ gồm tiến độ (migration 020) |
 | v3.5 | 30/12/2026 | **Nhập liệu nhanh** (mục 4d2): Nhân bản phiếu / PO; Trả lại từ phiếu xuất; mục vừa dùng nằm đầu danh sách; giữ phiếu đang nhập dở; cảnh báo phiếu giống hệt; **tạo danh mục ngay trong phiếu**. Kho thêm tay là kho cấp hàng. Chỉ sửa web, không có migration mới |
 | v3.5.1 | 30/12/2026 | Sau khi test v3.5 trên web thật: **cảnh báo phiếu thu chi trùng**; ô chọn hạng mục mở nhanh với dự án vài nghìn hạng mục; tạo danh mục trong phiếu không nạp lại toàn bộ danh mục. Chỉ sửa web, không có migration mới |
+| v3.6 | 30/12/2026 | **Chắc và nhẹ hơn.** Đổi dự án nhanh không còn lẫn số liệu dự án khác; **PO ghi trọn gói** (không ra PO thiếu dòng, không ra 2 PO khi mạng yếu); hỏi trước khi rời phiếu đang sửa bằng menu, Back, đổi dự án; mất mạng báo rõ + nút Thử lại; **tìm không dấu** ở mọi ô; gõ thẳng địa chỉ không có quyền thì báo rõ; mở app tải ít hơn, không nạp lại mỗi lần đổi tab; ngày ở Tiến độ cấp hàng đúng cả trước 7 giờ sáng. **Phải chạy migration 021 trước khi đưa web lên** |

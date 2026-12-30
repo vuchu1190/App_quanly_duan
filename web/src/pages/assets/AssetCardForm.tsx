@@ -12,6 +12,8 @@ import { fmtMoney, toISO } from '../../lib/format'
 import { assetValue } from '../../lib/asset'
 import { CatalogSelect } from '../../quickadd'
 import { rpc, sb, q } from '../../lib/supabase'
+import { optFilter } from '../../lib/text'
+import { passLeave } from '../../lib/leave'
 
 const dateFields = ['received_date', 'use_start_date', 'warranty_until']
 
@@ -29,7 +31,7 @@ export default function AssetCardForm() {
   const [busy, setBusy] = useState(false)
   const canEdit = perm('asset', 'edit')
   // v2.6: Xem → F2 Sửa → F3 Ghi rồi về Xem; Esc về Sổ (đang sửa có thay đổi thì hỏi)
-  const em = useEditMode({ isNew, onExit: () => nav(back || '/assets') })
+  const em = useEditMode({ isNew, draft: false, onExit: () => nav(back || '/assets') })
   const w = Form.useWatch([], form) || {}
 
   useEffect(() => {
@@ -67,7 +69,7 @@ export default function AssetCardForm() {
     setBusy(true)
     try {
       const rid = await rpc('asset_save', { p_id: isNew ? null : id, p })
-      message.success('Đã ghi thẻ')
+      message.success('Đã ghi thẻ'); passLeave()
       if (next === 'new') { nav('/assets/card/new', { replace: true }); form.resetFields(); setRec(null) }
       else if (isNew) nav('/assets/card/' + rid + (back ? '?back=' + encodeURIComponent(back) : ''), { replace: true })
       else { em.stopEdit(); setRec(await q(sb.from('assets').select('*').eq('id', id).single())) }
@@ -99,7 +101,7 @@ export default function AssetCardForm() {
               <Col xs={24} md={16}><Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 30 }}>Gợi ý: nguyên giá từ 30 triệu đồng và dùng trên 1 năm → Tài sản cố định; còn lại → CCDC.</Typography.Text></Col>
               <Col xs={12} md={6}><Form.Item label="Mã"><Input value={rec?.code ?? '(tự sinh khi Ghi)'} disabled /></Form.Item></Col>
               <Col xs={24} md={18}><Form.Item name="name" label="Tên gọi" rules={[{ required: true, whitespace: true, message: 'Nhập tên gọi' }]}><Input /></Form.Item></Col>
-              <Col xs={24} md={8}><Form.Item name="group_name" label="Nhóm"><AutoComplete options={groups.map((value) => ({ value }))} filterOption /></Form.Item></Col>
+              <Col xs={24} md={8}><Form.Item name="group_name" label="Nhóm"><AutoComplete options={groups.map((value) => ({ value }))} filterOption={optFilter} /></Form.Item></Col>
               <Col xs={12} md={8}><Form.Item name="unit_id" label="Đơn vị tính" rules={[{ required: true }]}>
                 <CatalogSelect kind="units" disabled={!em.editing} /></Form.Item></Col>
               <Col xs={12} md={8}><Form.Item name="qty" label="Số lượng" rules={[{ required: true }]}><NumInput min={0} style={{ width: '100%' }} /></Form.Item></Col>

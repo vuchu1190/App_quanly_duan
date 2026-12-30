@@ -13,7 +13,10 @@ export function viError(msg: string): string {
   if (/row-level security/i.test(msg)) return 'Bạn không có quyền thực hiện thao tác này'
   if (/duplicate key.*code/i.test(msg)) return 'Mã đã tồn tại, hãy chọn mã khác'
   if (/duplicate key/i.test(msg)) return 'Dữ liệu bị trùng'
-  if (/violates foreign key.*po_line/i.test(msg)) return 'Dòng PO đã có phiếu kho, không xóa được'
+  if (/failed to fetch|networkerror|load failed|network request failed|err_network|err_internet/i.test(msg)) return 'Mất kết nối mạng. Kiểm tra mạng rồi thử lại'
+  if (/dynamically imported module|importing a module script/i.test(msg)) return 'Mất mạng, hoặc app vừa có bản mới: tải lại trang rồi thử lại'
+  if (/jwt expired|invalid jwt|refresh token/i.test(msg)) return 'Hết phiên đăng nhập, hãy đăng nhập lại'
+  if (/foreign key.*po_line/i.test(msg)) return 'Dòng PO đã có phiếu kho, không xóa được'
   if (/violates foreign key.*expense_categories_parent/i.test(msg)) return 'Nhóm còn mục con, hãy xóa mục con trước'
   if (/violates foreign key.*on table "(items|assets)"/i.test(msg) && /units/.test(msg)) return 'Đơn vị tính đang dùng ở danh mục vật tư / thẻ tài sản, không xóa được'
   if (/violates foreign key/i.test(msg)) return 'Đã phát sinh ở PO, phiếu hoặc tiến độ, không xóa được'
@@ -37,6 +40,16 @@ export async function fetchAll<T = any>(make: () => any, page = 1000): Promise<T
     out.push(...rows)
     if (rows.length < page) return out
   }
+}
+
+/** Như fetchAll nhưng tải các trang cùng lúc, cho bảng vài nghìn dòng. make nhận tùy chọn { count } để đưa vào select(). */
+export async function fetchBig<T = any>(make: (opt?: { count: 'exact' }) => any, page = 1000): Promise<T[]> {
+  const { data, error, count } = await make({ count: 'exact' }).range(0, page - 1)
+  if (error) throw new Error(viError(error.message))
+  if (data.length < page) return data
+  if (!count) return fetchAll(make, page)
+  const rest = await Promise.all(Array.from({ length: Math.ceil(count / page) - 1 }, (_, i) => q<T[]>(make().range((i + 1) * page, (i + 2) * page - 1))))
+  return data.concat(...rest)
 }
 
 export async function rpc<T = any>(fn: string, args: Record<string, any>): Promise<T> {

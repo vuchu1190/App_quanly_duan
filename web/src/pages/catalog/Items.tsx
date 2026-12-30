@@ -9,6 +9,7 @@ import { useImports } from '../../imports'
 import { ITEM_CATS } from '../../lib/constants'
 import { fmtDate } from '../../lib/format'
 import { rpc } from '../../lib/supabase'
+import { hit } from '../../lib/text'
 
 export default function Items() {
   const { items, unitName, userName, reload } = useLookups()
@@ -26,7 +27,7 @@ export default function Items() {
 
   const rows = useMemo(() => items.filter((i) => i.kind === kind && (!cat || i.category === cat)
     && (active === 'all' || String(+i.active) === active)
-    && (!text || `${i.code} ${i.name}`.toLowerCase().includes(text.toLowerCase()))), [items, kind, cat, active, text])
+    && hit(text, i.code, i.name)), [items, kind, cat, active, text])
 
   const canEdit = (r: any) => perm('catalog', 'edit') || r.created_by === session?.user.id
   const canDel = (r: any) => perm('catalog', 'delete') || r.created_by === session?.user.id

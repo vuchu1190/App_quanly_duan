@@ -1,10 +1,10 @@
 // Sổ tài sản & CCDC (v2.4): mỗi tài sản / lô CCDC là một thẻ. Tạo, sửa, đổi tình trạng ở đây;
 // giao cho người giữ bằng Phiếu bàn giao. Thẻ ở Tổng kho (không thuộc dự án) hiện chung với thẻ của dự án đang chọn.
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { App as AntApp, Button, Descriptions, Drawer, Input, Modal, Segmented, Select, Space, Table, Tabs, Timeline, Typography } from 'antd'
 import { useApp, useLookups } from '../../context'
-import { ExcelButton, NoProject, NumInput, PageHeader, StatusTag, Thumbs, DataTable } from '../../components'
+import { DataTable, ExcelButton, NoProject, NumInput, PageHeader, StatusTag, Thumbs, loadProps } from '../../components'
 import { ImportButton } from '../../importui'
 import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../../hotkeys'
 import { useImports } from '../../imports'
@@ -12,6 +12,8 @@ import { ASSET_KINDS, ASSET_STATUS, ASSET_TYPES } from '../../lib/constants'
 import { fmtDate, fmtDateTime, fmtMoney, fmtQty } from '../../lib/format'
 import { assetValue } from '../../lib/asset'
 import { rpc, sb, q, fetchAll } from '../../lib/supabase'
+import { useLoad } from '../../lib/load'
+import { hit } from '../../lib/text'
 
 export default function AssetRegister() {
   const { projectId, project, perm } = useApp()
@@ -32,18 +34,17 @@ export default function AssetRegister() {
   const [keys, setKeys] = useState<any[]>([])
   const [card, setCard] = useState<any>(null)
 
-  const load = () => projectId && fetchAll(() => sb.from('assets').select('*')
-    .or(`project_id.eq.${projectId},transit_to_project_id.eq.${projectId},project_id.is.null`).order('code').order('id'))
-    .then((r: any[]) => setRows(r.map((a) => ({ ...a, val: assetValue(a) })))).catch((e) => message.error(e.message))
-  useEffect(() => { load() }, [projectId])
+  const load = useLoad(projectId && (() => fetchAll(() => sb.from('assets').select('*')
+    .or(`project_id.eq.${projectId},transit_to_project_id.eq.${projectId},project_id.is.null`).order('code').order('id'))), [projectId],
+    (r: any[]) => setRows(r.map((a) => ({ ...a, val: assetValue(a) }))))
 
   const placeOf = (a: any) => (a.project_id ? project?.code ?? '' : a.transit_to_project_id ? 'Đang chuyển đến' : 'Tổng kho') + (a.location ? ' · ' + a.location : '')
   const groups = useMemo(() => [...new Set(rows.map((a) => a.group_name).filter(Boolean))].sort(), [rows])
   const base = useMemo(() => rows.filter((a) => (life === 'all' || (life === 'active' ? a.status !== 'THANH_LY' : a.status === 'THANH_LY'))
     && (!status || a.status === status) && (!group || a.group_name === group)
     && (!place || (place === 'project' ? a.project_id === projectId : !a.project_id))
-    && (!holder || (a.holder || '').toLowerCase().includes(holder.toLowerCase()))
-    && (!text || `${a.code} ${a.name} ${a.serial || ''} ${a.brand_model || ''}`.toLowerCase().includes(text.toLowerCase()))),
+    && hit(holder, a.holder)
+    && hit(text, a.code, a.name, a.serial, a.brand_model)),
   [rows, life, status, group, place, holder, text, projectId])
   const data = useMemo(() => base.filter((a) => tab === 'all' || a.kind === tab), [base, tab])
 
@@ -57,7 +58,7 @@ export default function AssetRegister() {
     onOk: async () => {
       const fails: string[] = []
       for (const r of list) { try { await rpc('asset_delete', { p_id: r.id }) } catch (e: any) { fails.push(e.message) } }
-      setKeys([]); setSel(null); load()
+      setKeys([]); setSel(null); load.retry()
       if (fails.length) modal.warning({ title: `Chưa xóa được ${fails.length} thẻ`, content: <ul>{fails.map((f) => <li key={f}>{f}</li>)}</ul> })
       else message.success('Đã xóa')
     },
@@ -73,7 +74,7 @@ export default function AssetRegister() {
   return (
     <div className="panel">
       <PageHeader title="Sổ tài sản & CCDC" sub="Mỗi tài sản / lô CCDC là một thẻ. Thẻ đã có phiếu không xóa, chỉ chuyển sang Thanh lý" extra={<>
-        {canEdit && <ImportButton def={imp.assets} onDone={load} />}
+        {canEdit && <ImportButton def={imp.assets} onDone={load.retry} />}
         <ExcelButton name="so-tai-san-ccdc" rows={data} cols={[{ title: 'Mã', key: 'code' }, { title: 'Tên gọi', key: 'name' }, { title: 'Loại', value: (r) => ASSET_KINDS[r.kind] },
           { title: 'Nhóm', key: 'group_name' }, { title: 'ĐVT', value: (r) => unitName(r.unit_id) }, { title: 'Số lượng', key: 'qty' }, { title: 'Nhãn hiệu / Model', key: 'brand_model' },
           { title: 'Serial', key: 'serial' }, { title: 'Nguyên giá', key: 'original_value' }, { title: 'Ngày ghi tăng', value: (r) => fmtDate(r.received_date) },
@@ -101,7 +102,7 @@ export default function AssetRegister() {
       </div> : <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
         {{ active: 'Đang theo dõi', done: 'Thanh lý', all: 'Tất cả' }[life]}{text ? ` · tìm "${text}"` : ''} · bấm F5 để lọc
       </Typography.Text>}
-      <DataTable id="asset-register-2" rowKey="id" size="small" dataSource={data} pagination={{ pageSize: 50 }}
+      <DataTable id="asset-register-2" load={load} rowKey="id" size="small" dataSource={data} pagination={{ pageSize: 50 }}
         rowSelection={{ selectedRowKeys: keys, onChange: setKeys }}
         onRow={(r) => ({ onClick: () => setSel(r), onDoubleClick: () => setCard(r), style: { cursor: 'pointer', background: r.id === sel?.id ? ROW_SELECTED_BG : undefined } })}
         summary={(d) => <Table.Summary.Row>
@@ -126,7 +127,7 @@ export default function AssetRegister() {
           { title: 'Tình trạng', dataIndex: 'status', width: 130, render: (v) => <StatusTag status={v} map={ASSET_STATUS} /> },
         ]} />
       <RowKeyHint>{canEdit && <span>Tích nhiều thẻ rồi bấm <b>Lập phiếu bàn giao</b></span>}</RowKeyHint>
-      {card && <AssetCard asset={card} onClose={() => setCard(null)} onChanged={() => { load(); setCard(null) }} />}
+      {card && <AssetCard asset={card} onClose={() => setCard(null)} onChanged={() => { load.retry(); setCard(null) }} />}
     </div>
   )
 }
@@ -139,11 +140,13 @@ function AssetCard({ asset, onClose, onChanged }: { asset: any; onClose: () => v
   const [vals, setVals] = useState<any[]>([])
   const [resOpen, setResOpen] = useState(false)
   const val = assetValue(asset)
-  useEffect(() => {
-    q(sb.from('asset_voucher_lines').select('*, asset_vouchers(*)').or(`asset_id.eq.${asset.id},split_asset_id.eq.${asset.id}`)).then((r) =>
-      setHist(r.filter((x: any) => x.asset_vouchers.status === 'posted').sort((a: any, b: any) => (a.asset_vouchers.posted_at < b.asset_vouchers.posted_at ? 1 : -1))))
-    q(sb.from('asset_value_history').select('*').eq('asset_id', asset.id).order('updated_at', { ascending: false })).then(setVals)
-  }, [asset.id])
+  const load = useLoad(() => Promise.all([
+    q(sb.from('asset_voucher_lines').select('*, asset_vouchers(*)').or(`asset_id.eq.${asset.id},split_asset_id.eq.${asset.id}`)),
+    q(sb.from('asset_value_history').select('*').eq('asset_id', asset.id).order('updated_at', { ascending: false })),
+  ]), [asset.id], ([r, vs]) => {
+    setVals(vs)
+    setHist(r.filter((x: any) => x.asset_vouchers.status === 'posted').sort((a: any, b: any) => (a.asset_vouchers.posted_at < b.asset_vouchers.posted_at ? 1 : -1)))
+  })
   return (
     <Drawer open size={560} onClose={onClose} title={`${asset.code} – ${asset.name}`} extra={<Space>
       {perm('asset', 'edit') && !val.auto && <Button onClick={() => setResOpen(true)}>Cập nhật giá trị còn lại</Button>}
@@ -172,7 +175,7 @@ function AssetCard({ asset, onClose, onChanged }: { asset: any; onClose: () => v
         : <Typography.Text type="secondary">Chưa có phiếu.</Typography.Text>}
       {vals.length > 0 && <>
         <Typography.Title level={5}>Lịch sử giá trị còn lại (nhập tay)</Typography.Title>
-        <Table size="small" rowKey="id" pagination={false} dataSource={vals} columns={[
+        <Table {...loadProps(load)} size="small" rowKey="id" pagination={false} dataSource={vals} columns={[
           { title: 'Ngày', dataIndex: 'updated_at', render: fmtDateTime }, { title: 'Giá trị', dataIndex: 'value', align: 'right', render: fmtMoney },
           { title: 'Ghi chú', dataIndex: 'note' }, { title: 'Người cập nhật', dataIndex: 'updated_by', render: userName }]} />
       </>}

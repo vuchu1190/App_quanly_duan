@@ -1,27 +1,24 @@
-import { useEffect, useMemo, useState } from 'react'
-import { App as AntApp, Col, DatePicker, Row, Typography } from 'antd'
+import { useMemo, useState } from 'react'
+import { Col, DatePicker, Row, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { ReportKeys } from '../../hotkeys'
 import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, DataTable } from '../../components'
 import { fmtPct, fmtQty, toISO } from '../../lib/format'
 import { fetchAll, sb } from '../../lib/supabase'
+import { useLoad } from '../../lib/load'
 
 // Tổng trả lại & hủy: theo vật tư, theo lý do hủy, theo tổ đội trả lại
 export default function ReturnCancelReport() {
   const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
   const { projectId, project } = useApp()
   const { itemById, unitName, reasons, crews } = useLookups()
-  const { message } = AntApp.useApp()
   // v3.0: lọc trong năm tài chính đang chọn (năm khác: cả năm)
   const [range, setRange, outYear] = useYearRange(() => [dayjs().startOf('month'), dayjs()])
   const [moves, setMoves] = useState<any[]>([])
 
-  useEffect(() => {
-    if (!projectId) return
-    fetchAll(() => { let x = sb.from('stock_moves').select('*').eq('project_id', projectId).in('type', ['NK', 'TL', 'TT', 'XH']); if (range?.[0]) x = x.gte('date', toISO(range[0])).lte('date', toISO(range[1])); return x })
-      .then(setMoves).catch((e) => message.error(e.message))
-  }, [projectId, range])
+  const load = useLoad(projectId && (() => fetchAll(() => { let x = sb.from('stock_moves').select('*').eq('project_id', projectId).in('type', ['NK', 'TL', 'TT', 'XH']).order('line_id'); if (range?.[0]) x = x.gte('date', toISO(range[0])).lte('date', toISO(range[1])); return x })),
+    [projectId, range], setMoves)
 
   const byItem = useMemo(() => {
     const m = new Map<string, any>()
@@ -49,7 +46,7 @@ export default function ReturnCancelReport() {
           { title: 'Xuất hủy', key: 'XH' }, { title: 'Tỷ lệ hủy %', value: (r) => r.rate?.toFixed(2) }, { title: 'Số phiếu hủy', key: 'n' }]} />} />
       <ReportKeys showFilter={showFilter} setShowFilter={setShowFilter} />
       {showFilter && <div className="filters"><DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} disabledDate={outYear} allowClear={false} /></div>}
-      <DataTable id="return-cancel-1" rowKey="key" size="small" dataSource={byItem} pagination={false} columns={[
+      <DataTable id="return-cancel-1" load={load} rowKey="key" size="small" dataSource={byItem} pagination={false} columns={[
         { title: 'Vật tư', key: 'item', sortValue: (r: any) => r.item?.code, render: (_, r) => it(r) }, { title: 'ĐVT', key: 'unit', width: 70, sortValue: (r: any) => unitName(r.item?.unit_id), render: (_, r) => unitName(r.item?.unit_id) },
         { title: 'Nhập từ Kho tổng', dataIndex: 'NK', align: 'right', render: fmtQty }, { title: 'Thi công trả lại', dataIndex: 'TL', align: 'right', render: fmtQty },
         { title: 'Trả Kho tổng', dataIndex: 'TT', align: 'right', render: fmtQty }, { title: 'Xuất hủy', dataIndex: 'XH', align: 'right', render: fmtQty },
@@ -58,12 +55,12 @@ export default function ReturnCancelReport() {
       <Row gutter={16} style={{ marginTop: 16 }}>
         <Col xs={24} md={12}>
           <Typography.Title level={5}>Hủy theo lý do</Typography.Title>
-          <DataTable id="return-cancel-2" rowKey="key" size="small" dataSource={byReason} pagination={false} columns={[{ title: 'Lý do', dataIndex: 'reason' }, { title: 'Vật tư', key: 'item', sortValue: (r: any) => r.item?.code, render: (_, r) => it(r) },
+          <DataTable id="return-cancel-2" load={load} rowKey="key" size="small" dataSource={byReason} pagination={false} columns={[{ title: 'Lý do', dataIndex: 'reason' }, { title: 'Vật tư', key: 'item', sortValue: (r: any) => r.item?.code, render: (_, r) => it(r) },
             { title: 'SL hủy', dataIndex: 'qty', align: 'right', render: fmtQty }, { title: 'ĐVT', key: 'unit', width: 70, sortValue: (r: any) => unitName(r.item?.unit_id), render: (_, r) => unitName(r.item?.unit_id) }]} />
         </Col>
         <Col xs={24} md={12}>
           <Typography.Title level={5}>Trả lại theo tổ đội</Typography.Title>
-          <DataTable id="return-cancel-3" rowKey="key" size="small" dataSource={byCrew} pagination={false} columns={[{ title: 'Tổ đội', dataIndex: 'crew' }, { title: 'Vật tư', key: 'item', sortValue: (r: any) => r.item?.code, render: (_, r) => it(r) },
+          <DataTable id="return-cancel-3" load={load} rowKey="key" size="small" dataSource={byCrew} pagination={false} columns={[{ title: 'Tổ đội', dataIndex: 'crew' }, { title: 'Vật tư', key: 'item', sortValue: (r: any) => r.item?.code, render: (_, r) => it(r) },
             { title: 'SL trả lại', dataIndex: 'qty', align: 'right', render: fmtQty }, { title: 'ĐVT', key: 'unit', width: 70, sortValue: (r: any) => unitName(r.item?.unit_id), render: (_, r) => unitName(r.item?.unit_id) }]} />
         </Col>
       </Row>

@@ -12,6 +12,7 @@ import { useBulkDelete } from '../../importui'
 import { cashDeleteOptions, sameCash } from '../../lib/cash'
 import { ExpenseSelect } from '../../quickadd'
 import { clearDraft, draftKey, useDraft } from '../../lib/draft'
+import { optFilter } from '../../lib/text'
 
 export default function CashForm() {
   const { id } = useParams()
@@ -118,7 +119,7 @@ export default function CashForm() {
         <Row gutter={12}>
           <Col xs={12} md={6}><Form.Item name="date" label="Ngày" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={outsideYear(v ? dayjs(v.date).year() : year)} /></Form.Item></Col>
           {isDK ? <Form.Item name="person" hidden><Input /></Form.Item> : <Col xs={24} md={10}><Form.Item name="person" label={type === 'PT' ? 'Người nộp' : 'Người nhận'} rules={[{ required: true }]}>
-            <AutoComplete options={persons.map((value) => ({ value }))} filterOption={(i, o) => String(o?.value).toLowerCase().includes(i.toLowerCase())} /></Form.Item></Col>}
+            <AutoComplete options={persons.map((value) => ({ value }))} filterOption={optFilter} /></Form.Item></Col>}
           {isDK ? null : type === 'PT'
             ? <Col xs={24} md={8}><Form.Item name="source" label="Nguồn thu" rules={[{ required: true }]}><AutoComplete options={CASH_SOURCES.map((value) => ({ value }))} /></Form.Item></Col>
             : <Col xs={24} md={8}><Form.Item name="expense_category_id" label="Danh mục chi phí" rules={[{ required: true }]}><ExpenseSelect disabled={!editable} /></Form.Item></Col>}

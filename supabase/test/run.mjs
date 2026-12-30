@@ -818,6 +818,37 @@ console.log('Sửa lỗi sau đợt test (v3.4, migration 020)')
   await db.query(`update period_locks set locked=false where project_id=$1`, [P])
   await db.query('delete from work_items where id=$1', [W2]); await db.query('delete from zones where id=$1', [Z2])
 }
+console.log('Ghi PO trọn gói (v3.6, migration 021)')
+{
+  await db.exec(readFileSync(new URL('../migrations/021_po_save.sql', import.meta.url), 'utf8'))
+  const id = '00000000-0000-0000-0000-0000000021a0', H = { project_id: P, date: '2026-12-20', po_type: 'GOC', basis: 'Thử 021', attachments: [] }
+  const L = (qty, x = {}) => ({ zone_id: Z, work_item_id: W, item_id: VT, qty, need_date: null, note: null, ...x })
+  const sv = (who, pid, h, l) => one(who, 'select po_save($1,$2,$3) r', [pid, JSON.stringify(h), l === null ? null : JSON.stringify(l.map((x, i) => ({ ...x, sort: i })))])
+  const lines = async (pid) => as('admin', 'select id, qty::float8 qty, sort from po_lines where po_id=$1 order by sort', [pid])
+  const nPo = async () => Number((await one('admin', `select count(*) n from pos where basis like 'Thử 021%'`)).n)
+  const ver = async () => one('qs', 'select updated_at::text u, status from pos where id=$1', [id])
+  await throws('Dòng 2 lỗi (KL trống): không ghi gì cả', async () => { try { await sv('qs', id, H, [L(10), L(null), L(12)]) } finally { eq(await nPo(), 0, 'PO') } }, /null value|qty/)
+  await ok('PO mới 3 dòng, có số PO; ghi lại lần nữa (mất mạng lúc trả lời) vẫn 1 PO 3 dòng', async () => {
+    const r = (await sv('qs', id, H, [L(10), L(11), L(12.5)])).r; if (!/^PO-/.test(r.no)) throw new Error('số PO ' + r.no)
+    await sv('qs', id, H, [L(10), L(11), L(12.5)]); eq(await nPo(), 1, 'PO'); eq((await lines(id)).map((x) => x.qty).join(), '10,11,12.5', 'dòng')
+  })
+  await throws('Người khác không ghi đè PO bằng cách gửi trùng mã', () => sv('admin', id, H, [L(1)]), /người khác sửa/)
+  await ok('Sửa: đổi KL dòng 1, bỏ dòng 2, thêm dòng mới; giữ nguyên mã dòng cũ', async () => {
+    const a = await lines(id), u = (await ver()).u
+    await sv('qs', id, { ...H, basis: 'Thử 021 sửa', updated_at: u }, [L(20, { id: a[0].id }), L(12.5, { id: a[2].id }), L(7)])
+    const b = await lines(id); eq(b.map((x) => x.qty).join(), '20,12.5,7', 'KL'); eq(b[0].id, a[0].id, 'dòng 1'); eq(b[1].id, a[2].id, 'dòng 3'); eq((await one('qs', 'select basis from pos where id=$1', [id])).basis, 'Thử 021 sửa', 'căn cứ')
+    await throws('  Mở từ trước khi sửa thì không ghi đè', () => sv('qs', id, { ...H, updated_at: u }, []), /người khác sửa/)
+  })
+  await throws('CBKT (không có Sửa ở PO) không tạo được', () => sv('cbkt', '00000000-0000-0000-0000-0000000021a1', H, [L(1)]), /row-level security/)
+  await throws('CBKT không sửa được PO của QS', () => sv('cbkt', id, H, [L(1)]), /row-level security|duplicate key/)
+  await throws('Thiếu danh sách dòng: báo lỗi, không xóa sạch dòng', async () => { try { await sv('qs', id, H, null) } finally { eq((await lines(id)).length, 3, 'dòng') } }, /chưa có thông tin/)
+  await ok('PO đã gửi, nhập đủ dòng 1: không bỏ được dòng đã có phiếu; bỏ các dòng còn lại → Đã cấp đủ', async () => {
+    await one('qs', `select po_action($1,'send')`, [id]); const a = await lines(id)
+    await vs('admin', 'stock', null, { project_id: P, type: 'NK', date: '2026-12-20', warehouse_id: await WH(), po_id: id }, [{ item_id: VT, qty: 20, po_line_id: a[0].id }], true)
+    await throws('  Bỏ dòng đã nhập', async () => sv('qs', id, { ...H, updated_at: (await ver()).u }, [L(12.5, { id: a[1].id })]), /foreign key|đã có phiếu/)
+    eq((await lines(id)).length, 3, 'còn đủ dòng'); await sv('qs', id, { ...H, updated_at: (await ver()).u }, [L(20, { id: a[0].id })]); eq((await ver()).status, 'done', 'còn 1 dòng đã đủ')
+  })
+}
 const purge = (u, p, mode, code) => one(u, 'select project_purge($1,$2,$3) c', [p, mode, code])
 const n = async (sql, p) => Number((await db.query(sql, p)).rows[0].n)
 const CODE = (await db.query('select code from projects where id=$1', [P])).rows[0].code

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { App as AntApp, Button, Card, DatePicker, Form, Input, Modal, Popconfirm, Progress, Space, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { outsideYear, useApp, useLookups, yearDefaultDate } from '../../context'
@@ -8,6 +8,7 @@ import { fmtDate, fmtDateTime, fmtPct, fmtQty, toISO } from '../../lib/format'
 import { pctColor } from '../../lib/progress'
 import { fetchAll, q, sb } from '../../lib/supabase'
 import { useRecent } from '../../lib/recent'
+import { useLoad } from '../../lib/load'
 
 // Cập nhật tiến độ thi công: chọn phân khu → hạng mục → nhập KL lũy kế (hoặc %) → ảnh → Gửi.
 // Không cần duyệt. Chỉ huy trưởng sửa / xóa được, mọi thay đổi vào nhật ký.
@@ -29,13 +30,8 @@ export default function ProgressUpdate() {
   const cht = perm('progress', 'delete')     // sửa / xóa lần cập nhật đã nhập
   const uid = session?.user.id
 
-  useEffect(() => {
-    if (!projectId) return
-    fetchAll(() => {
-      let x = sb.from('progress_updates').select('*').eq('project_id', projectId).order('date', { ascending: false }).order('created_at', { ascending: false })
-      return x
-    }).then(setRows).catch((e) => message.error(e.message))
-  }, [projectId, tick])
+  const load = useLoad(projectId && (() => fetchAll(() => sb.from('progress_updates').select('*').eq('project_id', projectId).order('date', { ascending: false }).order('created_at', { ascending: false }).order('id'))),
+    [projectId, tick], setRows)
   // Lọc theo nhánh vị trí (gồm cả vị trí con)
   const shown = useMemo(() => { if (!filterZone) return rows; const s = tree.subtree(filterZone); return rows.filter((r) => s.has(r.zone_id)) }, [rows, filterZone, tree])
 
@@ -115,7 +111,7 @@ export default function ProgressUpdate() {
       )}
       <div className="panel">
         <PageHeader title="Lịch sử cập nhật tiến độ" sub="Mới nhất trước. Chỉ huy trưởng sửa / xóa được." extra={showFilter && <ZoneSelect value={filterZone} onChange={setFilterZone} />} />
-        <DataTable id="progress-history" rowKey="id" size="small" dataSource={shown} onRow={(r: any) => ({ onClick: () => setSel(r), onDoubleClick: () => canEditRow(r) && setEdit(r), style: { cursor: 'pointer', background: r.id === sel?.id ? ROW_SELECTED_BG : undefined } })} scroll={{ x: true }} pagination={{ pageSize: 30, hideOnSinglePage: true }}
+        <DataTable id="progress-history" load={load} rowKey="id" size="small" dataSource={shown} onRow={(r: any) => ({ onClick: () => setSel(r), onDoubleClick: () => canEditRow(r) && setEdit(r), style: { cursor: 'pointer', background: r.id === sel?.id ? ROW_SELECTED_BG : undefined } })} scroll={{ x: true }} pagination={{ pageSize: 30, hideOnSinglePage: true }}
           columns={[
             { title: 'Ngày', dataIndex: 'date', render: fmtDate, width: 96 },
             { title: 'Vị trí', key: 'zone', width: 220, sortValue: (r: any) => tree.path(r.zone_id), render: (_: any, r: any) => tree.path(r.zone_id) },

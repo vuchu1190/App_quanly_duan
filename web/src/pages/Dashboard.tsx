@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Card, Col, List, Progress, Row, Statistic, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { useApp, useLookups } from '../context'
-import { NoProject, StatusTag } from '../components'
+import { LoadError, NoProject, StatusTag } from '../components'
 import { BackupReminder } from './system/Backup'
 import { STOCK_TYPES, ASSET_TYPES, CASH_TYPES } from '../lib/constants'
 import { fmtDate, fmtMoney, fmtPct, fmtQty } from '../lib/format'
 import { fetchAll, sb, q } from '../lib/supabase'
+import { useLoad } from '../lib/load'
 import { sumSupply } from '../lib/po'
 import { pctColor, projectBuildPct, useProgress } from '../lib/progress'
 
@@ -16,43 +17,43 @@ const staleN = (data: any) => !data ? '…' : Object.values(data).filter((z: any
 // "Dự án hôm nay ổn không?" trả lời trong 10 giây
 export default function Dashboard() {
   const { projectId, project, perm, isAdmin } = useApp()
-  const { itemById, units, wiById, zones, workItems, items, tree, userName } = useLookups()
-  const prog = useProgress(projectId, zones, workItems, items, units)
+  const { itemById, units, wiById, workItems, tree, userName } = useLookups()
+  const prog = useProgress()
   const nav = useNavigate()
-  const [d, setD] = useState<any>(null)
+  const [raw, setRaw] = useState<any[] | null>(null)
   const seeCash = perm('cash', 'view')
 
-  useEffect(() => {
-    if (!projectId || !units.length) return
-    const m0 = dayjs().startOf('month').format('YYYY-MM-DD'), pm0 = dayjs().subtract(1, 'month').startOf('month').format('YYYY-MM-DD')
-    ;(async () => {
-      const [pl, mv, sv, av, cv, assets, bal] = await Promise.all([
-        fetchAll(() => sb.from('po_line_progress').select('*').eq('project_id', projectId).neq('po_status', 'draft').order('id')),
-        fetchAll(() => sb.from('stock_moves').select('line_id, type, qty, item_id, date').eq('project_id', projectId).in('type', ['NK', 'XH']).gte('date', pm0).order('line_id')),
-        q(sb.from('stock_vouchers').select('id, no, type, status, created_by, date').eq('project_id', projectId).in('status', ['draft', 'pending'])),
-        q(sb.from('asset_vouchers').select('id, no, type, status, created_by, date').eq('project_id', projectId).in('status', ['draft', 'pending'])),
-        seeCash ? q(sb.from('cash_vouchers').select('id, no, type, status, created_by, date').eq('project_id', projectId).in('status', ['draft', 'pending'])) : Promise.resolve([]),
-        q(sb.from('assets').select('status, original_value').eq('project_id', projectId).neq('status', 'THANH_LY')),
-        seeCash ? q(sb.from('cash_balance').select('balance').eq('project_id', projectId)) : Promise.resolve([]),
-      ])
-      const m2 = units.find((u) => u.code === 'm2')?.id
-      const main = pl.filter((l: any) => { const it = itemById(l.item_id); return it?.category === 'CHINH' && it?.unit_id === m2 })
-      const rate = (from: string, to?: string) => { const r = mv.filter((x: any) => x.date >= from && (!to || x.date < to)); const nk = r.filter((x: any) => x.type === 'NK').reduce((s: number, x: any) => s + Number(x.qty), 0); const xh = r.filter((x: any) => x.type === 'XH').reduce((s: number, x: any) => s + Number(x.qty), 0); return nk ? (xh / nk) * 100 : null }
-      const today = dayjs().format('YYYY-MM-DD')
-      const slow = pl.filter((l: any) => l.need_date && l.need_date < today && Number(l.supplied) < Number(l.qty))
-        .map((l: any) => ({ ...l, pct: Number(l.qty) ? (Number(l.supplied) / Number(l.qty)) * 100 : 0 })).sort((a: any, b: any) => a.pct - b.pct).slice(0, 5)
-      const tag = (kind: string) => (x: any) => ({ ...x, kind })
-      const all = [...sv.map(tag('stock')), ...av.map(tag('asset')), ...cv.map(tag('cash'))]
-      setD({
-        supplyPct: sumSupply(main).pct, rateNow: rate(m0), ratePrev: rate(pm0, m0),
-        drafts: all.sort((a, b) => a.date.localeCompare(b.date)),
-        assetsN: assets.length, assetsVal: assets.reduce((s: number, a: any) => s + Number(a.original_value), 0), broken: assets.filter((a: any) => ['HONG', 'MAT'].includes(a.status)).length,
-        balance: Number(bal[0]?.balance || 0), slow,
-      })
-    })()
-  }, [projectId, units.length])
+  const m0 = dayjs().startOf('month').format('YYYY-MM-DD'), pm0 = dayjs().subtract(1, 'month').startOf('month').format('YYYY-MM-DD')
+  const load = useLoad(projectId && (() => Promise.all([
+    fetchAll(() => sb.from('stock_moves').select('line_id, type, qty, item_id, date').eq('project_id', projectId).in('type', ['NK', 'XH']).gte('date', pm0).order('line_id')),
+    q(sb.from('stock_vouchers').select('id, no, type, status, created_by, date').eq('project_id', projectId).in('status', ['draft', 'pending'])),
+    q(sb.from('asset_vouchers').select('id, no, type, status, created_by, date').eq('project_id', projectId).in('status', ['draft', 'pending'])),
+    seeCash ? q(sb.from('cash_vouchers').select('id, no, type, status, created_by, date').eq('project_id', projectId).in('status', ['draft', 'pending'])) : Promise.resolve([]),
+    q(sb.from('assets').select('status, original_value').eq('project_id', projectId).neq('status', 'THANH_LY')),
+    seeCash ? q(sb.from('cash_balance').select('balance').eq('project_id', projectId)) : Promise.resolve([]),
+  ])), [projectId], setRaw)
+  const d = useMemo(() => {
+    if (!raw || !prog.lines || !units.length) return null
+    const [mv, sv, av, cv, assets, bal] = raw, pl = prog.lines
+    const m2 = units.find((u) => u.code === 'm2')?.id
+    const main = pl.filter((l: any) => { const it = itemById(l.item_id); return it?.category === 'CHINH' && it?.unit_id === m2 })
+    const rate = (from: string, to?: string) => { const r = mv.filter((x: any) => x.date >= from && (!to || x.date < to)); const nk = r.filter((x: any) => x.type === 'NK').reduce((s: number, x: any) => s + Number(x.qty), 0); const xh = r.filter((x: any) => x.type === 'XH').reduce((s: number, x: any) => s + Number(x.qty), 0); return nk ? (xh / nk) * 100 : null }
+    const today = dayjs().format('YYYY-MM-DD')
+    const slow = pl.filter((l: any) => l.need_date && l.need_date < today && Number(l.supplied) < Number(l.qty))
+      .map((l: any) => ({ ...l, pct: Number(l.qty) ? (Number(l.supplied) / Number(l.qty)) * 100 : 0 })).sort((a: any, b: any) => a.pct - b.pct).slice(0, 5)
+    const tag = (kind: string) => (x: any) => ({ ...x, kind })
+    const all = [...sv.map(tag('stock')), ...av.map(tag('asset')), ...cv.map(tag('cash'))]
+    return {
+      supplyPct: sumSupply(main).pct, rateNow: rate(m0), ratePrev: rate(pm0, m0),
+      drafts: all.sort((a, b) => a.date.localeCompare(b.date)),
+      assetsN: assets.length, assetsVal: assets.reduce((s: number, a: any) => s + Number(a.original_value), 0), broken: assets.filter((a: any) => ['HONG', 'MAT'].includes(a.status)).length,
+      balance: Number(bal[0]?.balance || 0), slow,
+    }
+  }, [raw, prog.lines, units, itemById])
 
   if (!projectId) return isAdmin ? <Typography.Paragraph style={{ padding: 24 }}>Chưa có dự án. Vào <a onClick={() => nav('/catalog/projects')}>Danh mục → Dự án</a> để tạo dự án đầu tiên.</Typography.Paragraph> : <NoProject />
+  const failed = load.err ? load : prog.load.err ? prog.load : null
+  if (failed) return <Card><LoadError load={failed} /></Card>
   if (!d) return <Card loading />
   const link = (x: any) => (x.kind === 'stock' ? '/stock/' : x.kind === 'asset' ? '/assets/vouchers/' : '/cash/') + x.id
   const label = (x: any) => (x.kind === 'stock' ? STOCK_TYPES[x.type].short : x.kind === 'asset' ? ASSET_TYPES[x.type].label : CASH_TYPES[x.type]?.label ?? 'Phiếu quỹ')
