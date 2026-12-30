@@ -113,7 +113,7 @@ export default function CashForm() {
         onSave={onSave} busy={busy} onNew={canEditPerm && createNext}
         onDelete={canDelete && (() => delOne.ask([v]))} deleteHint={canDelete ? 'Xóa phiếu này' : 'Cần quyền Xóa ở Quỹ tiền mặt (người lập chỉ xóa được phiếu Nháp của mình)'} />
       <div className="voucher-form" onKeyDownCapture={enterToNext()}>
-      <Form className="card" form={form} layout="vertical" disabled={!editable} style={{ maxWidth: 900 }} onValuesChange={em.setDirty}>
+      <Form className="card" form={form} layout="vertical" disabled={!editable} onValuesChange={em.setDirty}>
         <Row gutter={20}>
           <Col xs={12} md={6}><Form.Item name="date" label="Ngày" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={outsideYear(v ? dayjs(v.date).year() : year)} /></Form.Item></Col>
           {isDK ? <Form.Item name="person" hidden><Input /></Form.Item> : <Col xs={24} md={10}><Form.Item name="person" label={type === 'PT' ? 'Người nộp' : 'Người nhận'} rules={[{ required: true }]}>
