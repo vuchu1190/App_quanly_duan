@@ -60,7 +60,7 @@ export default function Purge() {
   }
   return (
     <div style={{ maxWidth: 820 }}>
-      <HotkeyBar actions={[{ k: 'F8', run: ready && run, danger: true, primary: ready, loading: !!step, label: mode === 'all' ? 'Xóa cả dự án' : 'Xóa dữ liệu', hint: 'Chọn dự án, mức xóa và gõ đúng mã dự án thì nút mới bấm được' }]}
+      <HotkeyBar actions={[{ k: 'F8', show: true, run: ready && run, danger: true, primary: ready, loading: !!step, label: mode === 'all' ? 'Xóa cả dự án' : 'Xóa dữ liệu', hint: 'Chọn dự án, mức xóa và gõ đúng mã dự án thì nút mới bấm được' }]}
         extra={step && <Typography.Text style={{ alignSelf: 'center' }}>{step}</Typography.Text>} />
       {done && <Alert type="success" showIcon style={{ marginBottom: 12 }} message={done} />}
       {orphans.length > 0 && !step && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`Còn ảnh của ${orphans.length} dự án đã xóa chưa dọn`} action={<Button size="small" onClick={cleanOrphans}>Dọn ảnh</Button>} />}

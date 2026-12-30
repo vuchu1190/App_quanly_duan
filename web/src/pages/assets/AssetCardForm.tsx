@@ -2,7 +2,7 @@
 // "Người đang giữ" chỉ đổi qua Phiếu bàn giao; tình trạng khác (Trong kho, Sửa chữa, Hỏng, Mất, Thanh lý) chọn ở đây, có ghi Nhật ký.
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Alert, App as AntApp, AutoComplete, Card, Col, DatePicker, Form, Input, InputNumber, Radio, Row, Select, Typography } from 'antd'
+import { Alert, App as AntApp, AutoComplete, Col, DatePicker, Form, Input, InputNumber, Radio, Row, Select, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { useApp, useLookups } from '../../context'
 import { AuditFooter, ImageField, NoProject, NumInput, PageHeader, StatusTag } from '../../components'
@@ -81,21 +81,18 @@ export default function AssetCardForm() {
   const placeOptions = [...projects.map((p: any) => ({ value: p.id, label: `${p.code} – ${p.name}` })), { value: 'central', label: 'Tổng kho' }]
   return (
     <div className="panel">
-      <PageHeader title={isNew ? 'Thẻ tài sản / CCDC mới' : `Thẻ ${rec?.code ?? ''}`} sub={<a onClick={() => nav('/assets')}>← Sổ tài sản & CCDC</a>}
-        extra={rec && <StatusTag status={rec.status} map={ASSET_STATUS} />} />
-      <HotkeyBar actions={[
-        { k: 'F1', disabled: true, hint: em.editing ? 'Đang sửa' : 'Đang xem thẻ này' },
+      <PageHeader title={isNew ? 'Thẻ tài sản / CCDC mới' : `Thẻ ${rec?.code ?? ''}`}
+        back tag={rec && <StatusTag status={rec.status} map={ASSET_STATUS} />} />
+      <HotkeyBar save={em.editing} actions={[
         { k: 'F2', run: !em.editing && canEdit && em.startEdit, hint: canEdit ? 'Sửa thẻ này' : 'Cần quyền Sửa ở CCDC & Tài sản' },
-        { k: 'F3', run: em.editing && canEdit && (() => save()), primary: em.editing, loading: busy, hint: 'Ghi thẻ rồi về chế độ Xem' },
+        { k: 'F3', run: em.editing && canEdit && (() => save()), primary: em.editing, loading: em.editing && busy, label: 'Ghi thẻ', hint: 'Ghi thẻ rồi về chế độ Xem' },
         { k: 'F4', run: !em.editing && canEdit && (() => nav('/assets/card/new')), hint: 'Thẻ mới' },
-        { k: 'F5', disabled: true, hint: 'Dùng ở Sổ' },
-        { k: 'F8', disabled: true, hint: 'Xóa ở Sổ (chỉ thẻ chưa có phiếu)' },
       ]} extra={<EscHint editing={em.editing} />} />
       {rec?.note?.startsWith('Chuyển từ danh mục') && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="Thẻ chuyển tự động từ danh mục cũ: nhập lại Số lượng, Nguyên giá, Nơi quản lý cho đúng." />}
       <div className="voucher-form" onKeyDownCapture={enterToNext()}>
         <Form form={form} layout="vertical" disabled={dis} onValuesChange={onValues}>
-          <Card size="small" title="A. Thông tin chung" style={{ marginBottom: 12 }}>
-            <Row gutter={12}>
+          <section className="card" style={{ marginBottom: 20 }}><h2 style={{ marginBottom: 16 }}>Thông tin chung</h2>
+            <Row gutter={20}>
               <Col xs={24} md={8}><Form.Item name="kind" label="Loại" rules={[{ required: true }]}>
                 <Radio.Group options={Object.entries(ASSET_KINDS).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
               <Col xs={24} md={16}><Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 30 }}>Gợi ý: nguyên giá từ 30 triệu đồng và dùng trên 1 năm → Tài sản cố định; còn lại → CCDC.</Typography.Text></Col>
@@ -110,9 +107,9 @@ export default function AssetCardForm() {
               <Col xs={24} md={8}><Form.Item name="origin" label="Nước SX / Năm SX"><Input placeholder="Nhật Bản / 2026" /></Form.Item></Col>
               <Col xs={24}><Form.Item name="spec" label="Thông số kỹ thuật / quy cách"><Input /></Form.Item></Col>
             </Row>
-          </Card>
-          <Card size="small" title="B. Nguồn gốc & giá trị" style={{ marginBottom: 12 }}>
-            <Row gutter={12}>
+          </section>
+          <section className="card" style={{ marginBottom: 20 }}><h2 style={{ marginBottom: 16 }}>Nguồn gốc &amp; giá trị</h2>
+            <Row gutter={20}>
               <Col xs={12} md={8}><Form.Item name="received_date" label="Ngày ghi tăng"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>
               <Col xs={12} md={8}><Form.Item name="voucher_ref" label="Chứng từ gốc (số HĐ / PO)"><Input /></Form.Item></Col>
               <Col xs={24} md={8}><Form.Item name="supplier" label="Nhà cung cấp"><Input /></Form.Item></Col>
@@ -129,9 +126,9 @@ export default function AssetCardForm() {
               <Col xs={8}><Form.Item label="Giá trị còn lại"><Input value={fmtMoney(Math.round(val.residual))} disabled style={{ textAlign: 'right', fontWeight: 600 }} /></Form.Item></Col>
             </Row>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>Ô xám do app tự tính, chỉ để theo dõi nội bộ – không thay sổ kế toán.</Typography.Text>
-          </Card>
-          <Card size="small" title="C. Quản lý & sử dụng" style={{ marginBottom: 12 }}>
-            <Row gutter={12}>
+          </section>
+          <section className="card" style={{ marginBottom: 20 }}><h2 style={{ marginBottom: 16 }}>Quản lý &amp; sử dụng</h2>
+            <Row gutter={20}>
               <Col xs={24} md={8}><Form.Item name="project_id" label="Nơi quản lý (dự án / Tổng kho)" rules={[{ required: true }]}>
                 <Select options={placeOptions} disabled={dis || rec?.status === 'TREN_DUONG'} /></Form.Item></Col>
               <Col xs={24} md={8}><Form.Item name="location" label="Vị trí cụ thể"><Input placeholder="Kho dự án tầng hầm…" /></Form.Item></Col>
@@ -142,7 +139,7 @@ export default function AssetCardForm() {
               <Col xs={24}><Form.Item name="note" label="Ghi chú"><Input.TextArea rows={2} /></Form.Item></Col>
               <Col xs={24}><Form.Item name="images" label="Hình ảnh (tối đa 6, ảnh đầu là ảnh đại diện)"><ImageField folder={projectId} max={6} disabled={dis} /></Form.Item></Col>
             </Row>
-          </Card>
+          </section>
         </Form>
       </div>
       <AuditFooter r={rec} />

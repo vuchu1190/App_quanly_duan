@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { DatePicker, Drawer, Input, Select, Typography } from 'antd'
 import dayjs from 'dayjs'
-import { ROW_SELECTED_BG, ReportKeys, useRowKeys } from '../../hotkeys'
+import { ROW_SELECTED_BG, ReportKeys, useRowKeys, useShowFilter } from '../../hotkeys'
 import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, DataTable } from '../../components'
 import { ITEM_CATS, STOCK_TYPES } from '../../lib/constants'
@@ -12,7 +12,7 @@ import { hit } from '../../lib/text'
 
 // Tồn kho dự án + nhập xuất tồn theo kỳ; bấm vật tư mở thẻ kho
 export default function StockReport() {
-  const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
+  const [showFilter, setShowFilter] = useShowFilter()
   const { projectId, project } = useApp()
   const { itemById, unitName, crews, zoneById } = useLookups()
   // v3.0: lọc trong năm tài chính đang chọn (năm khác: cả năm)

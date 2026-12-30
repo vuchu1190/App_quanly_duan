@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { App as AntApp, Alert, Button, Checkbox, Form, Input, Modal, Space, Switch, Table, Tag, Typography } from 'antd'
-import { UserAddOutlined } from '@ant-design/icons'
 import { useApp, useLookups } from '../../context'
 import { PageHeader } from '../../components'
 import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
@@ -59,14 +58,10 @@ export default function Users() {
   if (!isAdmin) return null
   return (
     <div className="panel">
-      <PageHeader title="Người dùng & phân quyền" sub="Mỗi người: tích dự án được làm việc và quyền Xem / Sửa / Xóa theo từng phân hệ"
-        extra={<Button type="primary" icon={<UserAddOutlined />} onClick={() => setCreating(true)}>Tạo tài khoản</Button>} />
-      <HotkeyBar actions={[
-        { k: 'F1', disabled: true, hint: 'Xem ngay trên bảng' },
+      <PageHeader title="Người dùng & phân quyền" sub="Mỗi người: tích dự án được làm việc và quyền Xem / Sửa / Xóa theo từng phân hệ" />
+      <HotkeyBar list actions={[
         { k: 'F2', run: sel && (() => setEdit(sel)), label: 'Phân quyền', hint: 'Phân quyền người đang chọn' },
-        { k: 'F3', disabled: true, hint: 'Dùng trong hộp phân quyền (nút Lưu)' },
         { k: 'F4', run: () => setCreating(true), primary: true, label: 'Tạo tài khoản' },
-        { k: 'F5', disabled: true, hint: 'Danh sách ngắn, không cần lọc' },
         { k: 'F8', run: sel && !isMe(sel) && (() => askDel(sel)), danger: true, label: 'Xóa tài khoản', hint: sel ? (isMe(sel) ? 'Không tự xóa tài khoản của mình' : 'Xóa tài khoản đang chọn') : 'Chọn một người trước (bấm vào dòng hoặc ↑ ↓)' },
       ]} />
       <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Quản trị tạo tài khoản và tích quyền ở đây, rồi gửi email + mật khẩu tạm cho người dùng. Người nghỉ việc: F8 xóa tài khoản (tên vẫn còn trên phiếu cũ). Chỉ tạm nghỉ: tắt Hoạt động." />
@@ -118,7 +113,7 @@ function PermGrid({ value, onChange }: { value: PermState; onChange: (v: PermSta
         <a onClick={() => onChange({ ...value, projects: new Set(allProjects.filter((p) => p.active).map((p) => p.id)) })}>Chọn tất cả</a>
       </div>
       <Table rowKey="key" size="small" pagination={false} dataSource={MODULES} scroll={{ x: true }} columns={[
-        { title: 'Phân hệ', render: (_, m) => <>{m.label}{m.note && <div style={{ fontSize: 12, color: '#5b665e' }}>{m.note}</div>}</> },
+        { title: 'Phân hệ', render: (_, m) => <>{m.label}{m.note && <div style={{ fontSize: 12, color: '#5a645d' }}>{m.note}</div>}</> },
         ...(Object.keys(ACTS) as Act[]).map((a) => ({
           title: <span title={ACTS[a].hint}>{ACTS[a].label}</span>, align: 'center' as const, width: 70,
           render: (_: any, m: any) => m.acts.includes(a) ? <Checkbox checked={!!value.ticks[m.key]?.[a]} onChange={(e) => tick(m.key, a, e.target.checked)} /> : null,

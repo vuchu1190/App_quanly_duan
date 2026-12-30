@@ -57,7 +57,7 @@ export default function Numbering() {
     <div className="panel">
       <PageHeader title="Đánh số phiếu" sub="Hệ thống · Áp dụng cho phiếu kho. PO, phiếu CCDC, phiếu thu chi giữ cách đánh số cũ." />
       <HotkeyBar actions={[
-        { k: 'F3', run: canEdit && dirty && saveRule, primary: true, label: 'Ghi quy tắc', hint: canEdit ? '' : 'Cần quyền Sửa ở Hệ thống' },
+        { k: 'F3', show: true, run: canEdit && dirty && saveRule, primary: true, label: 'Ghi quy tắc', hint: canEdit ? '' : 'Cần quyền Sửa ở Hệ thống' },
         { k: 'F5', run: projectId && (() => run(false)), label: 'Xem trước đánh lại số' },
       ]} />
 
@@ -75,7 +75,7 @@ export default function Numbering() {
         { title: 'Loại phiếu', render: (_, r) => STOCK_TYPES[r.k].label },
         { title: 'Ký hiệu (sửa được)', width: 170, render: (_, r) => <Input disabled={!canEdit} value={s.codes[r.k] ?? r.k} maxLength={6} style={{ width: 110, fontWeight: 600 }}
           status={CODE_OK.test(s.codes[r.k] ?? r.k) ? undefined : 'error'} onChange={(e) => setS({ ...s, codes: { ...s.codes, [r.k]: e.target.value.toUpperCase().replace(/\s/g, '') } })} /> },
-        { title: 'Ví dụ', width: 180, render: (_, r) => <b style={{ color: '#2f6b3c' }}>{fmtNo(s, r.k, dayjs(), 1)}</b> },
+        { title: 'Ví dụ', width: 180, render: (_, r) => <b style={{ color: '#2a6d38' }}>{fmtNo(s, r.k, dayjs(), 1)}</b> },
       ]} />
       {dirty && <Alert style={{ margin: '8px 0', maxWidth: 760 }} type="warning" showIcon message="Có thay đổi chưa ghi – bấm F3. Phiếu đã có số giữ nguyên, trừ khi bấm Đánh lại số." />}
 

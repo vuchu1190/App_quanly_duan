@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
-import { App as AntApp, Button, Input, Modal, Segmented, Select, Space, Tag } from 'antd'
+import { App as AntApp, Button, Modal, Segmented, Select, Space, Tag } from 'antd'
 import { MergeCellsOutlined } from '@ant-design/icons'
 import { useApp, useLookups } from '../../context'
-import { ExcelButton, ItemModal, ItemSelect, PageHeader, Thumbs, DataTable } from '../../components'
+import { ExcelButton, ItemModal, ItemSelect, PageHeader, Thumbs, DataTable, FilterBar } from '../../components'
 import { ImportButton, useBulkDelete } from '../../importui'
-import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys } from '../../hotkeys'
+import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, useRowKeys, useShowFilter } from '../../hotkeys'
 import { useImports } from '../../imports'
 import { ITEM_CATS } from '../../lib/constants'
 import { fmtDate } from '../../lib/format'
@@ -23,7 +23,7 @@ export default function Items() {
   const [view, setView] = useState<any>(null)
   const [merge, setMerge] = useState(false)
   const [selected, setSelected] = useState<any>(null)
-  const [showFilter, setShowFilter] = useState(false)
+  const [showFilter, setShowFilter] = useShowFilter()
 
   const rows = useMemo(() => items.filter((i) => i.kind === kind && (!cat || i.category === cat)
     && (active === 'all' || String(+i.active) === active)
@@ -55,7 +55,7 @@ export default function Items() {
 
   return (
     <div className="panel">
-      <PageHeader title="Danh mục vật tư" sub="Mã chưa phát sinh ở PO, phiếu thì xóa được (F8); đã phát sinh thì không xóa. CCDC, tài sản quản lý ở Tài sản & CCDC → Sổ" extra={<>
+      <PageHeader title="Danh mục vật tư" sub="Mã vật tư dùng chung cho mọi dự án" help="Mã chưa phát sinh ở PO, phiếu thì xóa được (F8); đã phát sinh thì không xóa. CCDC, tài sản quản lý ở Tài sản & CCDC → Sổ." extra={<>
         {canAdd && <ImportButton def={imp.items} />}
         {isAdmin && <Button icon={<MergeCellsOutlined />} onClick={() => setMerge(true)}>Gộp mã trùng</Button>}
         <ExcelButton name={`danh-muc-${kind}`} rows={rows} cols={[
@@ -63,22 +63,18 @@ export default function Items() {
           { title: 'Phân loại', value: (r) => ITEM_CATS[r.category] || '' }, { title: 'Quy cách', key: 'spec' },
         ]} />
       </>} />
-      <HotkeyBar actions={[
+      <HotkeyBar list actions={[
         { k: 'F1', run: selected && (() => setView(selected)), hint: 'Xem mã đang chọn' },
         { k: 'F2', run: selected && canEdit(selected) && (() => setEdit(selected)), hint: 'Sửa mã đang chọn (Quản trị hoặc người tạo)' },
-        { k: 'F3', disabled: true, hint: 'Dùng trong hộp sửa (Ghi)' },
-        { k: 'F4', run: canAdd && (() => setEdit({})), primary: true },
-        { k: 'F5', run: () => setShowFilter((x) => !x) },
+        { k: 'F4', run: canAdd && (() => setEdit({})), primary: true, label: 'Thêm vật tư' },
+        { k: 'F5', run: () => setShowFilter((x) => !x), label: showFilter ? 'Ẩn lọc' : 'Lọc' },
         { k: 'F8', run: (bulk.keys.length || (selected && canDel(selected))) && (() => bulk.ask(bulk.keys.length ? undefined : [selected])), danger: true,
           label: bulk.keys.length ? `Xóa (${bulk.keys.length})` : undefined, hint: 'Xóa mã chưa phát sinh ở PO, phiếu (tích chọn nhiều mã rồi bấm F8)' },
       ]} />
-      {showFilter ? <div className="filters">
-        <Input.Search autoFocus placeholder="Tìm mã / tên" allowClear onChange={(e) => setText(e.target.value)} style={{ width: 220 }} />
-        {kind === 'VT' && <Select allowClear placeholder="Phân loại" value={cat} onChange={setCat} style={{ width: 140 }} options={Object.entries(ITEM_CATS).map(([value, label]) => ({ value, label }))} />}
+      <FilterBar open={showFilter} search={{ value: text, onChange: setText, placeholder: 'Tìm mã, tên' }} note={<>{{ '1': 'Đang dùng', '0': 'Đã gộp mã', all: 'Tất cả' }[active]}{cat ? ' · ' + ITEM_CATS[cat] : ''}</>}>
+        {kind === 'VT' && <Select allowClear placeholder="Mọi phân loại" value={cat} onChange={setCat} style={{ width: 160 }} options={Object.entries(ITEM_CATS).map(([value, label]) => ({ value, label }))} />}
         <Segmented value={active} onChange={(v) => setActive(v as string)} options={[{ value: '1', label: 'Đang dùng' }, { value: '0', label: 'Đã gộp mã' }, { value: 'all', label: 'Tất cả' }]} />
-      </div> : <div style={{ marginBottom: 8, fontSize: 13, color: '#5b665e' }}>
-        {{ '1': 'Đang dùng', '0': 'Đã gộp mã', all: 'Tất cả' }[active]}{cat ? ' · ' + ITEM_CATS[cat] : ''}{text ? ` · tìm "${text}"` : ''} · bấm F5 để lọc
-      </div>}
+      </FilterBar>
       <DataTable id="items-1" rowKey="id" size="small" dataSource={rows} columns={cols} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
         onRow={(r) => ({ onClick: () => setSelected(r), onDoubleClick: () => openRow(r), style: { cursor: 'pointer', background: r.id === selected?.id ? ROW_SELECTED_BG : undefined } })} />
       <RowKeyHint />

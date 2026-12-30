@@ -4,9 +4,9 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { App as AntApp, Button, Descriptions, Drawer, Input, Modal, Segmented, Select, Space, Table, Tabs, Timeline, Typography } from 'antd'
 import { useApp, useLookups } from '../../context'
-import { DataTable, ExcelButton, NoProject, NumInput, PageHeader, StatusTag, Thumbs, loadProps } from '../../components'
+import { DataTable, ExcelButton, NoProject, NumInput, PageHeader, StatusTag, Thumbs, loadProps, FilterBar } from '../../components'
 import { ImportButton } from '../../importui'
-import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../../hotkeys'
+import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys, useShowFilter } from '../../hotkeys'
 import { useImports } from '../../imports'
 import { ASSET_KINDS, ASSET_STATUS, ASSET_TYPES } from '../../lib/constants'
 import { fmtDate, fmtDateTime, fmtMoney, fmtQty } from '../../lib/format'
@@ -29,7 +29,7 @@ export default function AssetRegister() {
   const [group, setGroup] = useState<string>()
   const [text, setText] = useState('')
   const [holder, setHolder] = useState('')
-  const [showFilter, setShowFilter] = useState(false)
+  const [showFilter, setShowFilter] = useShowFilter()
   const [sel, setSel] = useState<any>(null)
   const [keys, setKeys] = useState<any[]>([])
   const [card, setCard] = useState<any>(null)
@@ -73,7 +73,7 @@ export default function AssetRegister() {
   const count = (k: string) => base.filter((a) => k === 'all' || a.kind === k).length
   return (
     <div className="panel">
-      <PageHeader title="Sổ tài sản & CCDC" sub="Mỗi tài sản / lô CCDC là một thẻ. Thẻ đã có phiếu không xóa, chỉ chuyển sang Thanh lý" extra={<>
+      <PageHeader title="Sổ tài sản & CCDC" sub="Mỗi tài sản, lô CCDC là một thẻ" help="Thẻ đã có phiếu không xóa, chỉ chuyển sang Thanh lý." extra={<>
         {canEdit && <ImportButton def={imp.assets} onDone={load.retry} />}
         <ExcelButton name="so-tai-san-ccdc" rows={data} cols={[{ title: 'Mã', key: 'code' }, { title: 'Tên gọi', key: 'name' }, { title: 'Loại', value: (r) => ASSET_KINDS[r.kind] },
           { title: 'Nhóm', key: 'group_name' }, { title: 'ĐVT', value: (r) => unitName(r.unit_id) }, { title: 'Số lượng', key: 'qty' }, { title: 'Nhãn hiệu / Model', key: 'brand_model' },
@@ -82,27 +82,23 @@ export default function AssetRegister() {
           { title: 'Thời gian phân bổ (tháng)', key: 'useful_months' }, { title: 'Giá trị còn lại', value: (r) => r.val.residual },
           { title: 'Dự án / vị trí', value: placeOf }, { title: 'Người đang giữ', key: 'holder' }, { title: 'Tình trạng', value: (r) => ASSET_STATUS[r.status]?.text }, { title: 'Ghi chú', key: 'note' }]} />
       </>} />
-      <Tabs activeKey={tab} onChange={setTab} items={[{ key: 'all', label: `Tất cả (${count('all')})` }, { key: 'TS', label: `Tài sản cố định (${count('TS')})` }, { key: 'CCDC', label: `CCDC (${count('CCDC')})` }]} />
-      <HotkeyBar actions={[
+      <HotkeyBar list actions={[
         { k: 'F1', run: sel && (() => setCard(sel)), hint: 'Xem thẻ, lịch sử phiếu' },
         { k: 'F2', run: sel && canEdit && (() => nav(editUrl('/assets/card/' + sel.id))), hint: 'Mở thẳng thẻ đang chọn ở chế độ Sửa' },
-        { k: 'F3', disabled: true, hint: 'Dùng trong form thẻ' },
-        { k: 'F4', run: canEdit && (() => nav('/assets/card/new')), primary: true },
-        { k: 'F5', run: () => setShowFilter((x) => !x) },
+        { k: 'F4', run: canEdit && (() => nav('/assets/card/new')), primary: true, label: 'Tạo thẻ mới' },
+        { k: 'F5', run: () => setShowFilter((x) => !x), label: showFilter ? 'Ẩn lọc' : 'Lọc' },
         { k: 'F8', run: canDel && (keys.length || sel) && (() => del(keys.length ? data.filter((r) => keys.includes(r.id)) : [sel])), danger: true,
           label: keys.length ? `Xóa (${keys.length})` : undefined, hint: 'Chỉ xóa thẻ chưa có phiếu' },
-      ]} extra={canEdit && <Button onClick={handover}>Lập phiếu bàn giao{keys.length ? ` (${keys.length})` : ''}</Button>} />
-      {showFilter ? <div className="filters">
-        <Input.Search autoFocus allowClear placeholder="Mã, tên, serial, model" style={{ width: 220 }} onChange={(e) => setText(e.target.value)} />
+      ]} buttons={canEdit && <Button onClick={handover}>Lập phiếu bàn giao{keys.length ? ` (${keys.length})` : ''}</Button>} />
+      <Tabs activeKey={tab} onChange={setTab} items={[{ key: 'all', label: `Tất cả (${count('all')})` }, { key: 'TS', label: `Tài sản cố định (${count('TS')})` }, { key: 'CCDC', label: `CCDC (${count('CCDC')})` }]} />
+      <FilterBar open={showFilter} search={{ value: text, onChange: setText, placeholder: 'Tìm mã, tên, serial, model' }} note={{ active: 'Đang theo dõi', done: 'Thanh lý', all: 'Tất cả' }[life]}>
+        <Select allowClear placeholder="Mọi tình trạng" style={{ width: 170 }} value={status} onChange={setStatus} options={Object.entries(ASSET_STATUS).map(([value, s]) => ({ value, label: s.text }))} />
+        <Select allowClear placeholder="Mọi nhóm" style={{ width: 170 }} value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: g }))} />
+        <Select allowClear placeholder="Mọi nơi" style={{ width: 140 }} value={place} onChange={setPlace} options={[{ value: 'project', label: 'Dự án này' }, { value: 'central', label: 'Tổng kho' }]} />
+        <Input allowClear placeholder="Người đang giữ" style={{ width: 170 }} onChange={(e) => setHolder(e.target.value)} />
         <Segmented value={life} onChange={(v) => setLife(v as string)} options={[{ value: 'active', label: 'Đang theo dõi' }, { value: 'done', label: 'Thanh lý' }, { value: 'all', label: 'Tất cả' }]} />
-        <Select allowClear placeholder="Tình trạng" style={{ width: 160 }} value={status} onChange={setStatus} options={Object.entries(ASSET_STATUS).map(([value, s]) => ({ value, label: s.text }))} />
-        <Select allowClear placeholder="Nhóm" style={{ width: 170 }} value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: g }))} />
-        <Select allowClear placeholder="Nơi quản lý" style={{ width: 150 }} value={place} onChange={setPlace} options={[{ value: 'project', label: 'Dự án này' }, { value: 'central', label: 'Tổng kho' }]} />
-        <Input.Search allowClear placeholder="Người đang giữ" style={{ width: 180 }} onChange={(e) => setHolder(e.target.value)} />
-      </div> : <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
-        {{ active: 'Đang theo dõi', done: 'Thanh lý', all: 'Tất cả' }[life]}{text ? ` · tìm "${text}"` : ''} · bấm F5 để lọc
-      </Typography.Text>}
-      <DataTable id="asset-register-2" load={load} rowKey="id" size="small" dataSource={data} pagination={{ pageSize: 50 }}
+      </FilterBar>
+      <DataTable id="asset-register-2" card={(r) => ({ title: r.code, right: `${fmtQty(r.qty)} ${unitName(r.unit_id)}`, line: r.name, foot: r.holder || placeOf(r), tag: <StatusTag status={r.status} map={ASSET_STATUS} /> })} load={load} rowKey="id" size="small" dataSource={data} pagination={{ pageSize: 50 }}
         rowSelection={{ selectedRowKeys: keys, onChange: setKeys }}
         onRow={(r) => ({ onClick: () => setSel(r), onDoubleClick: () => setCard(r), style: { cursor: 'pointer', background: r.id === sel?.id ? ROW_SELECTED_BG : undefined } })}
         summary={(d) => <Table.Summary.Row>
@@ -171,7 +167,7 @@ function AssetCard({ asset, onClose, onChanged }: { asset: any; onClose: () => v
       {hist.length ? <Timeline items={hist.map((h) => ({ children: <>
         <b>{h.asset_vouchers.handed_at ? fmtDateTime(h.asset_vouchers.handed_at) : fmtDate(h.asset_vouchers.date)}</b> · {ASSET_TYPES[h.asset_vouchers.type].label} {h.asset_vouchers.no}
         {h.asset_vouchers.holder && <> → {h.asset_vouchers.holder}</>}{h.qty && <> · {fmtQty(h.qty)} {unitName(asset.unit_id)}</>}
-        <div style={{ color: '#5b665e', fontSize: 12 }}>Người lập: {userName(h.asset_vouchers.created_by)}</div></> }))} />
+        <div style={{ color: '#5a645d', fontSize: 12 }}>Người lập: {userName(h.asset_vouchers.created_by)}</div></> }))} />
         : <Typography.Text type="secondary">Chưa có phiếu.</Typography.Text>}
       {vals.length > 0 && <>
         <Typography.Title level={5}>Lịch sử giá trị còn lại (nhập tay)</Typography.Title>

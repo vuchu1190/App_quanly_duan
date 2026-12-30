@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react'
-import { Progress, Select, Typography } from 'antd'
+import { Select, Typography } from 'antd'
 import dayjs from 'dayjs'
-import { ReportKeys } from '../../hotkeys'
+import { ReportKeys, useShowFilter } from '../../hotkeys'
 import { useApp, useLookups } from '../../context'
-import { DataTable, ExcelButton, NoProject, PageHeader, ZoneSelect } from '../../components'
+import { DataTable, ExcelButton, NoProject, PageHeader, ZoneSelect, PctBar } from '../../components'
 import { fmtDate, fmtPct, fmtQty } from '../../lib/format'
 import { levelName } from '../../lib/tree'
-import { pctColor, projectBuildPct, useProgress } from '../../lib/progress'
+import { projectBuildPct, useProgress } from '../../lib/progress'
 
 // Tiến độ thi công dạng cây: vị trí (nhiều cấp) → hạng mục. % của vị trí cộng dồn cả nhánh con.
 export default function ProgressReport() {
-  const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
+  const [showFilter, setShowFilter] = useShowFilter()
   const { projectId, project } = useApp()
   const { workItems, userName, tree, zoneById } = useLookups()
   const { data, load } = useProgress()
@@ -41,10 +41,10 @@ export default function ProgressReport() {
   if (!projectId) return <NoProject />
   const all = projectBuildPct(workItems, data)
   const stale = (d: string | null) => !d || dayjs().diff(dayjs(d), 'day') > 7
-  const bar = (v: number | null) => v === null ? '—' : <Progress percent={Math.min(100, v)} size="small" strokeColor={pctColor(v)} format={() => fmtPct(v)} style={{ width: 140, margin: 0 }} />
+  const bar = (v: number | null) => <PctBar v={v} />
   return (
     <div className="panel">
-      <PageHeader title="Tiến độ thi công" sub={<>Cả dự án: <b>{fmtPct(all)}</b>. % của vị trí = trung bình có trọng số theo KL thiết kế của mọi hạng mục bên dưới, chỉ tính hạng mục đơn vị m²; hạng mục chưa cập nhật tính 0%. Ngày tô đỏ: quá 7 ngày chưa cập nhật.</>} extra={
+      <PageHeader title="Tiến độ thi công" sub={<>Cả dự án đạt <b>{fmtPct(all)}</b></>} help="% của vị trí = trung bình có trọng số theo KL thiết kế của mọi hạng mục bên dưới, chỉ tính hạng mục đơn vị m²; hạng mục chưa cập nhật tính 0%. Ngày tô đỏ: quá 7 ngày chưa cập nhật." extra={
         <ExcelButton name={`tien-do-thi-cong-${project?.code}`} rows={flat} cols={[
           ...Array.from({ length: D }, (_, i) => ({ title: levelName(project, i), value: (r: any) => r.lv[i] ?? '' })),
           { title: 'Mã hạng mục', value: (r) => r.wi.code }, { title: 'Hạng mục', value: (r) => r.wi.name }, { title: 'ĐVT', value: (r) => r.wi.unit },

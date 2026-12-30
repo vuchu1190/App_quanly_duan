@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { DatePicker, Select } from 'antd'
 import dayjs from 'dayjs'
-import { ReportKeys } from '../../hotkeys'
+import { ReportKeys, useShowFilter } from '../../hotkeys'
 import { useApp, useLookups, useYearRange } from '../../context'
 import { DataTable, ExcelButton, ItemSelect, LevelSelect, NoProject, PageHeader, WiNameSelect, ZoneSelect, useLevel, useLevelColumns } from '../../components'
 import { fmtQty, toISO } from '../../lib/format'
@@ -12,7 +12,7 @@ import { useLoad } from '../../lib/load'
 // Xuất thi công theo vị trí nhiều cấp → hạng mục → vật tư (thực xuất = xuất − trả lại).
 // Gộp từ cấp hạng mục trở lên: chỉ cộng vật tư chính m²; đang lọc một vật tư thì cộng vật tư đó.
 export default function IssueReport() {
-  const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
+  const [showFilter, setShowFilter] = useShowFilter()
   const { projectId, project } = useApp()
   const { itemById, unitName, wiById, crews, units, tree } = useLookups()
   // v3.0: lọc trong năm tài chính đang chọn (năm khác: cả năm)

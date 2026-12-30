@@ -107,27 +107,24 @@ export default function PoForm() {
   const delOne = useBulkDelete('pos', po ? [{ ...po, rec }] : [], () => nav('/po'), poDeleteOptions(true))
   return (
     <div className="panel">
-      <PageHeader title={isNew ? 'PO mới' : `PO ${po?.no ?? ''}`} sub={project?.name} extra={<>
-        {po && <StatusTag status={po.status} map={PO_STATUS} />}
-        {po?.status === 'draft' && perm('po', 'edit') && <Button type="primary" onClick={() => action('send', 'Gửi PO cho Tổng kho')}>Gửi Tổng kho</Button>}
+      <PageHeader back tag={po && <StatusTag status={po.status} map={PO_STATUS} />} title={isNew ? 'PO mới' : (po?.no ?? 'PO')} sub={project?.name} extra={<>
+        {po?.status === 'draft' && perm('po', 'edit') && <Button type={em.editing ? 'default' : 'primary'} onClick={() => action('send', 'Gửi PO cho Tổng kho')}>Gửi Tổng kho</Button>}
         {['sent', 'supplying', 'done'].includes(po?.status) && perm('po', 'edit') && <Button onClick={() => action('close', 'Đóng PO (không cấp nữa)')}>Đóng PO</Button>}
         {po?.status === 'closed' && perm('po', 'edit') && <Button onClick={() => action('reopen', 'Mở lại PO')}>Mở lại</Button>}
-        {['sent', 'supplying'].includes(po?.status) && perm('stock', 'edit') && <Button type="primary" onClick={() => nav(`/stock/new?type=NK&po=${po.id}`)}>Tạo phiếu nhập</Button>}
+        {['sent', 'supplying'].includes(po?.status) && perm('stock', 'edit') && <Button type={em.editing ? 'default' : 'primary'} onClick={() => nav(`/stock/new?type=NK&po=${po.id}`)}>Tạo phiếu nhập</Button>}
         {po && !em.editing && perm('po', 'edit') && <CopyButton onClick={() => nav('/po/new?copy=' + po.id)} />}
         {po && <Button icon={<PrinterOutlined />} onClick={() => window.open('/print/po/' + po.id, '_blank')}>In</Button>}
       </>} />
-      <HotkeyBar actions={[
-        { k: 'F1', disabled: true, hint: em.editing ? 'Đang sửa' : 'Đang xem PO này' },
+      <HotkeyBar save={em.editing} sum={editable && <><span className="sub">Tổng {lines.filter((l) => l.qty > 0).length} dòng</span><b>{fmtQty(totalQty)}</b></>} actions={[
         { k: 'F2', run: !em.editing && canEditPerm && startEdit, hint: canEditPerm ? 'Sửa PO này' : po?.status === 'closed' ? 'PO đã đóng: bấm Mở lại trước' : 'Cần quyền Sửa ở PO' },
-        { k: 'F3', run: editable && (() => once(onSave)), primary: em.editing, loading: busy, label: 'Ghi', hint: 'Ghi PO rồi về chế độ Xem' },
+        { k: 'F3', run: editable && (() => once(onSave)), primary: em.editing, loading: em.editing && busy, label: 'Ghi PO' },
         { k: 'F4', run: !em.editing && perm('po', 'edit') && (() => nav('/po/new')) },
-        { k: 'F5', disabled: true, hint: 'Dùng ở danh sách PO' },
         { k: 'F8', run: !em.editing && po && !rec && perm('po', 'delete') && (() => delOne.ask([{ ...po, rec }])), danger: true, hint: 'Xóa PO chưa có phiếu kho. Đã có phiếu nhập thì Đóng PO' },
-      ]} extra={<EscHint editing={em.editing} />} />
+      ]} extra={<>{!em.editing && !isNew && po?.status === 'closed' && <span className="key-note">PO đã đóng: bấm Mở lại để sửa</span>}<EscHint editing={em.editing} /></>} />
       {po && po.status !== 'draft' && po.status !== 'closed' && <Alert style={{ marginBottom: 12 }} type="info" showIcon message="PO đã gửi: được tăng / giảm khối lượng và thêm dòng; không xóa được dòng đã có phiếu nhập. Phát sinh lớn nên lập PO loại Phát sinh." />}
       <div className="voucher-form" onKeyDownCapture={enterToNext((box) => { if (canEdit) { addLine(); focusLastRow(box) } })}>
-      <Form form={form} layout="vertical" disabled={!editable} onValuesChange={em.setDirty}>
-        <Row gutter={12}>
+      <Form className="card" form={form} layout="vertical" disabled={!editable} onValuesChange={em.setDirty}>
+        <Row gutter={20}>
           <Col xs={12} md={4}><Form.Item name="date" label="Ngày PO" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={outsideYear(po ? dayjs(po.date).year() : year)} /></Form.Item></Col>
           <Col xs={12} md={4}><Form.Item name="po_type" label="Loại PO" rules={[{ required: true }]}><Select options={Object.entries(PO_TYPES).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
           <Col xs={24} md={6}><Form.Item name="source_wh_id" label="Kho cấp" rules={[{ required: true }]}><CatalogSelect kind="wh" filter={(w) => w.kind === 'central'} disabled={!editable} /></Form.Item></Col>
@@ -136,26 +133,26 @@ export default function PoForm() {
           <Col xs={24} md={10}><Form.Item name="attachments" label="File bóc khối lượng (Excel / PDF)"><ImageField folder={projectId!} max={5} disabled={!editable} /></Form.Item></Col>
         </Row>
       </Form>
-      <Space wrap style={{ marginBottom: 8 }}>
-        <Typography.Text strong>Dòng PO</Typography.Text>
-        {canEdit && <Button size="small" icon={<PlusOutlined />} onClick={addLine}>Thêm dòng</Button>}
-        {editable && <Button size="small" icon={<PlusOutlined />} onClick={() => setBulk(true)}>Thêm hàng loạt theo hạng mục</Button>}
-        {editable && <Button size="small" onClick={() => setPaste(true)}>Dán từ Excel</Button>}
-      </Space>
-      <LinesTable rows={lines} mFoot={editable && <LinesFoot onAdd={addLine} onSave={() => once(onSave)} busy={busy} saveLabel="Ghi" />}
-        summary={() => <Table.Summary.Row><Table.Summary.Cell index={0} colSpan={3}>Tổng</Table.Summary.Cell><Table.Summary.Cell index={3} align="right">{fmtQty(totalQty)}</Table.Summary.Cell></Table.Summary.Row>}
+      <section className="card lines-card">
+      <div className="card-head"><h2>Dòng PO</h2>{editable && <Space wrap>
+        <Button onClick={() => setPaste(true)} className="d-only">Dán từ Excel</Button>
+        <Button onClick={() => setBulk(true)}>Thêm hàng loạt theo hạng mục</Button>
+        <Button className="d-only" icon={<PlusOutlined />} onClick={addLine}>Thêm dòng</Button></Space>}</div>
+      <LinesTable rows={lines} mFoot={editable && <LinesFoot onAdd={addLine} />}
+        summary={() => <Table.Summary.Row><Table.Summary.Cell index={0} colSpan={3}>Tổng</Table.Summary.Cell><Table.Summary.Cell index={3} align="right">{fmtQty(totalQty)}</Table.Summary.Cell><Table.Summary.Cell index={4} colSpan={isNew ? 3 : 5} /></Table.Summary.Row>}
         cols={[
-          { title: 'Vị trí – Hạng mục', mOrder: 2, width: 330, render: (_, l) => <WiPicker value={l.work_item_id} disabled={!editable} style={{ width: 330 }}
+          { title: 'Vị trí, hạng mục', mOrder: 2, width: 270, render: (_, l) => <WiPicker value={l.work_item_id} disabled={!editable} style={{ width: 270 }}
             onChange={(v, w) => setLine(l.key, { work_item_id: v, zone_id: w?.zone_id })} /> },
-          { title: 'Vật tư', mOrder: 1, width: 260, render: (_, l) => <ItemSelect kinds={['VT']} value={l.item_id} disabled={(!editable) || prog[l.id]?.received > 0} onChange={(v) => setLine(l.key, { item_id: v })} style={{ width: 260 }} /> },
+          { title: 'Vật tư', mOrder: 1, width: 220, render: (_, l) => <ItemSelect kinds={['VT']} value={l.item_id} disabled={(!editable) || prog[l.id]?.received > 0} onChange={(v) => setLine(l.key, { item_id: v })} style={{ width: 220 }} /> },
           { title: 'ĐVT', mHide: true, render: (_, l) => unitName(itemById(l.item_id)?.unit_id) },
           { title: 'KL yêu cầu', mTitle: (l: any) => `KL yêu cầu${l.item_id ? ` (${unitName(itemById(l.item_id)?.unit_id)})` : ''}`, mOrder: 3, mHalf: true, width: 120, render: (_, l) => <NumInput value={l.qty} min={0} disabled={!editable} onChange={(v) => setLine(l.key, { qty: v })} style={{ width: 110 }} /> },
-          { title: 'Ngày cần hàng', mOrder: 4, mHalf: true, width: 140, render: (_, l) => <DatePicker value={l.need_date} format="DD/MM/YYYY" disabled={!editable} onChange={(v) => setLine(l.key, { need_date: v })} /> },
+          { title: 'Ngày cần hàng', mOrder: 4, mHalf: true, width: 150, render: (_, l) => <DatePicker style={{ width: 150 }} value={l.need_date} format="DD/MM/YYYY" disabled={!editable} onChange={(v) => setLine(l.key, { need_date: v })} /> },
           { title: 'Ghi chú', render: (_, l) => <Input value={l.note} disabled={!editable} onChange={(e) => setLine(l.key, { note: e.target.value })} style={{ minWidth: 120 }} /> },
           !isNew && { title: 'Đã cấp', mOrder: 6, mHalf: true, align: 'right', render: (_, l) => fmtQty(prog[l.id]?.supplied) },
-          !isNew && { title: '%', mOrder: 7, mHalf: true, align: 'right', render: (_, l) => { const p = prog[l.id] ? sumSupply([prog[l.id]]).pct : null; return <span style={{ color: (p ?? 0) > 100 ? '#d46b08' : undefined }}>{fmtPct(p)}</span> } },
+          !isNew && { title: '%', mOrder: 7, mHalf: true, align: 'right', render: (_, l) => { const p = prog[l.id] ? sumSupply([prog[l.id]]).pct : null; return <span style={{ color: (p ?? 0) > 100 ? '#7a4300' : undefined }}>{fmtPct(p)}</span> } },
           { title: '', key: 'del', render: (_, l) => editable && <Button size="small" type="text" danger icon={<DeleteOutlined />} disabled={prog[l.id]?.received > 0} title={prog[l.id]?.received > 0 ? 'Dòng đã có phiếu nhập' : 'Xóa dòng'} onClick={() => { em.setDirty(); setLines((ls) => ls.filter((x) => x.key !== l.key)) }} /> },
         ].filter(Boolean) as any} />
+      </section>
       </div>
       <AuditFooter r={po} />
       {bulk && <BulkLines onClose={(rows) => { setBulk(false); if (rows?.length) { em.setDirty(); setLines((ls) => [...ls.filter((l) => l.item_id || l.qty || l.work_item_id), ...rows]) } }} />}

@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { App as AntApp, Button, Card, DatePicker, Form, Input, Modal, Popconfirm, Progress, Space, Typography } from 'antd'
+import { App as AntApp, Button, DatePicker, Form, Input, Modal, Popconfirm, Space, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { outsideYear, useApp, useLookups, yearDefaultDate } from '../../context'
-import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, focusFirst, useRowKeys, useSingleFlight } from '../../hotkeys'
-import { DataTable, ImageField, NoProject, NumInput, PageHeader, Thumbs, WiPicker, ZoneSelect } from '../../components'
+import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, focusFirst, useRowKeys, useSingleFlight, useShowFilter } from '../../hotkeys'
+import { DataTable, ImageField, NoProject, NumInput, PageHeader, Thumbs, WiPicker, ZoneSelect, PctBar } from '../../components'
 import { fmtDate, fmtDateTime, fmtPct, fmtQty, toISO } from '../../lib/format'
 import { pctColor } from '../../lib/progress'
 import { fetchAll, q, sb } from '../../lib/supabase'
@@ -17,7 +17,7 @@ export default function ProgressUpdate() {
   const { wiById, userName, tree } = useLookups()
   const { message, modal } = AntApp.useApp()
   const [sel, setSel] = useState<any>(null)
-  const [showFilter, setShowFilter] = useState(false)
+  const [showFilter, setShowFilter] = useShowFilter()
   const [form] = Form.useForm()
   const wiId = Form.useWatch('work_item_id', form)
   const qty = Form.useWatch('qty_done', form)
@@ -69,17 +69,18 @@ export default function ProgressUpdate() {
 
   if (!projectId) return <NoProject />
   return (
-    <div>
-      <HotkeyBar actions={[
-        { k: 'F1', disabled: true, hint: 'Xem ngay trên bảng lịch sử (bấm ảnh để phóng to)' },
+    <div className="panel">
+      <PageHeader title="Cập nhật tiến độ" sub="Nhập khối lượng lũy kế đã làm xong của từng hạng mục" />
+      <HotkeyBar list actions={[
         { k: 'F2', run: canEditRow(sel) && (() => setEdit(sel)), hint: cht ? 'Sửa lần cập nhật đang chọn' : 'Thêm ảnh cho lần cập nhật của mình' },
-        { k: 'F3', run: maker && submit, primary: true, label: 'Gửi', loading: busy, hint: 'Gửi cập nhật tiến độ' },
+        { k: 'F3', run: maker && submit, primary: true, desk: true, label: 'Gửi cập nhật', loading: busy },
         { k: 'F4', run: maker && newUpdate, hint: 'Xóa trắng ô nhập để cập nhật hạng mục khác' },
-        { k: 'F5', run: () => setShowFilter((x) => !x) },
+        { k: 'F5', run: () => setShowFilter((x) => !x), label: showFilter ? 'Ẩn lọc' : 'Lọc' },
         { k: 'F8', run: cht && sel && (() => askDel(sel)), danger: true, hint: 'Xóa lần cập nhật đang chọn (cần tích Xóa ở Tiến độ)' },
       ]} />
+      <div className={maker ? 'two-col' : undefined}>
       {maker && (
-        <Card size="small" title="Cập nhật tiến độ thi công" style={{ maxWidth: 560, marginBottom: 12 }}>
+        <section className="card"><h2 style={{ marginBottom: 16 }}>Lần cập nhật mới</h2>
           <Form form={form} layout="vertical" className="progress-form" initialValues={{ date: yearDefaultDate(year), images: [] }} onFinish={submit}>
             <Form.Item name="zone_id" hidden><Input /></Form.Item>
             <Form.Item name="work_item_id" label="Vị trí – Hạng mục" rules={[{ required: true, message: 'Chọn hạng mục' }]}>
@@ -105,19 +106,19 @@ export default function ProgressUpdate() {
               <ImageField folder={projectId} max={10} />
             </Form.Item>
             <Form.Item name="note" label="Ghi chú"><Input.TextArea rows={2} /></Form.Item>
-            <Button type="primary" htmlType="submit" block size="large" loading={busy}>Gửi</Button>
+            <Button className="m-only" type="primary" htmlType="submit" block size="large" loading={busy} style={{ justifyContent: 'center' }}>Gửi cập nhật</Button>
           </Form>
-        </Card>
+        </section>
       )}
       <div className="panel">
-        <PageHeader title="Lịch sử cập nhật tiến độ" sub="Mới nhất trước. Chỉ huy trưởng sửa / xóa được." extra={showFilter && <ZoneSelect value={filterZone} onChange={setFilterZone} />} />
+        <div className="between" style={{ alignItems: 'center' }}><h2 className="block-title">Lịch sử cập nhật</h2>{showFilter && <ZoneSelect value={filterZone} onChange={setFilterZone} placeholder="Mọi vị trí" />}</div>
         <DataTable id="progress-history" load={load} rowKey="id" size="small" dataSource={shown} onRow={(r: any) => ({ onClick: () => setSel(r), onDoubleClick: () => canEditRow(r) && setEdit(r), style: { cursor: 'pointer', background: r.id === sel?.id ? ROW_SELECTED_BG : undefined } })} scroll={{ x: true }} pagination={{ pageSize: 30, hideOnSinglePage: true }}
           columns={[
             { title: 'Ngày', dataIndex: 'date', render: fmtDate, width: 96 },
             { title: 'Vị trí', key: 'zone', width: 220, sortValue: (r: any) => tree.path(r.zone_id), render: (_: any, r: any) => tree.path(r.zone_id) },
             { title: 'Hạng mục', key: 'wi', sortValue: (r: any) => wiById(r.work_item_id)?.name, render: (_: any, r: any) => wiById(r.work_item_id)?.name },
             { title: 'KL lũy kế', key: 'qty', align: 'right', sortValue: (r: any) => r.qty_done === null ? null : Number(r.qty_done), render: (_: any, r: any) => r.qty_done === null ? '—' : `${fmtQty(r.qty_done)} ${wiById(r.work_item_id)?.unit || ''}` },
-            { title: '%', width: 150, render: (_, r) => <Progress percent={Math.min(100, Number(r.pct))} size="small" strokeColor={pctColor(Number(r.pct))} format={() => fmtPct(r.pct)} /> },
+            { title: '%', width: 150, render: (_, r) => <PctBar v={Number(r.pct)} /> },
             { title: 'Ảnh', render: (_, r) => <Thumbs paths={r.images} /> },
             { title: 'Ghi chú', dataIndex: 'note' },
             { title: 'Người nhập', render: (_, r) => <span title={fmtDateTime(r.created_at)}>{userName(r.created_by)}</span> },
@@ -127,6 +128,7 @@ export default function ProgressUpdate() {
             </Space> },
           ]} />
         <RowKeyHint />
+      </div>
       </div>
       {edit && <EditModal r={edit} full={cht} onClose={(ok) => { setEdit(null); if (ok) setTick((t) => t + 1) }} />}
     </div>

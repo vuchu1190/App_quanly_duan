@@ -3,7 +3,7 @@ import { DatePicker, Table, Tabs } from 'antd'
 import dayjs from 'dayjs'
 import { cashSigned } from '../../lib/constants'
 import { byCashOrder } from '../../lib/cash'
-import { ReportKeys } from '../../hotkeys'
+import { ReportKeys, useShowFilter } from '../../hotkeys'
 import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, DataTable } from '../../components'
 import { fmtDate, fmtMoney, toISO } from '../../lib/format'
@@ -12,7 +12,7 @@ import { useLoad } from '../../lib/load'
 
 // Sổ quỹ tiền mặt (tồn đầu + thu − chi, lũy kế từng dòng) và chi phí theo danh mục
 export default function CashReport() {
-  const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
+  const [showFilter, setShowFilter] = useShowFilter()
   const { projectId, project } = useApp()
   const { expenseCats } = useLookups()
   // v3.0: lọc trong năm tài chính đang chọn (năm khác: cả năm)

@@ -1,8 +1,7 @@
 // Lưu dữ liệu về PC (v3.2, hẹn giờ từ v3.3): mọi tài khoản, trong phạm vi dự án được làm việc và phân hệ được Xem.
-// Phần chạy nằm ở backupctx.tsx. Thanh nhắc hằng ngày ở Tổng quan: chỉ Quản trị (BackupReminder).
+// Phần chạy nằm ở backupctx.tsx. Nhắc hằng ngày ở Tổng quan: chỉ Quản trị (useBackupDue).
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Alert, Button, Space, Switch, Table, Tag, TimePicker, Typography } from 'antd'
+import { Alert, Space, Switch, Table, Tag, TimePicker, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { useApp, useLookups } from '../../context'
 import { useBackup } from '../../backupctx'
@@ -27,7 +26,7 @@ export default function Backup() {
       {!ok && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="Mở app bằng Chrome hoặc Edge trên máy tính để lưu. Điện thoại và trình duyệt này không ghi được vào thư mục." />}
       {noView.length > 0 && <Alert type="info" showIcon style={{ marginBottom: 12 }} message={`Bản lưu của bạn là bản một phần, không có: ${noView.map((m) => MODULES.find((x) => x.key === m)?.label).join(', ')}.`} />}
       <HotkeyBar actions={[
-        { k: 'F10', run: ok && !busy && picked.length > 0 && (() => run(picked)), loading: busy, primary: true, label: `Lưu về PC (${picked.length})`, hint: 'Lưu các dự án đã tích' },
+        { k: 'F10', show: true, run: ok && !busy && picked.length > 0 && (() => run(picked)), loading: busy, primary: true, label: `Lưu về PC (${picked.length})`, hint: 'Lưu các dự án đã tích' },
         { k: 'F5', run: ok && !busy && choose, label: 'Chọn thư mục', hint: 'Nên chọn thư mục ở ổ khác ổ Windows' },
       ]} extra={<Typography.Text type="secondary" style={{ alignSelf: 'center' }}>Thư mục: <b>{dir?.name ?? 'chưa chọn'}</b></Typography.Text>} />
       {ok && <Space wrap style={{ marginBottom: 12 }}>
@@ -50,18 +49,15 @@ export default function Backup() {
   )
 }
 
-/** Thanh nhắc ở Tổng quan: hôm nay còn dự án đang chạy nào chưa có bản lưu đủ */
-export function BackupReminder() {
+/** Các dự án hôm nay chưa lưu về PC (chỉ Quản trị; null = không cần nhắc) – việc cần xử lý ở Tổng quan */
+export function useBackupDue(): { n: number; when: string; canSave: boolean } | null {
   const { isAdmin, projects } = useApp()
   const { last: all } = useBackup()
-  const nav = useNavigate()
   const [last, setLast] = useState<Record<string, any>>()
   useEffect(() => { if (isAdmin) lastBackups(true).then(setLast).catch(() => undefined) }, [isAdmin, all])
   if (!isAdmin || !last) return null
   const due = projects.filter((p) => !last[p.id] || !dayjs(last[p.id].created_at).isSame(dayjs(), 'day'))
   if (!due.length) return null
   const times = due.map((p) => last[p.id]?.created_at).filter(Boolean).sort()
-  const when = times.length < due.length ? 'có dự án chưa lưu lần nào' : `cũ nhất ${fmtDateTime(times[0])}`
-  return <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`Hôm nay chưa lưu dữ liệu ${due.length} dự án về PC (${when})`}
-    action={canWriteFolder() ? <Button size="small" onClick={() => nav('/system/data')}>Lưu về PC</Button> : <span>Mở trên máy tính để lưu</span>} />
+  return { n: due.length, when: times.length < due.length ? 'có dự án chưa lưu lần nào' : `lần lưu cũ nhất ${fmtDateTime(times[0])}`, canSave: canWriteFolder() }
 }

@@ -17,8 +17,14 @@ Mục tiêu: màn hình mới trông và thao tác giống hệt màn hình cùn
 | In phiếu | `pages/print/PrintPage.tsx` |
 Đọc mẫu trước, giữ cùng bố cục, cột, nút, màu.
 
+Giao diện v4.0:
+- Khung: `<div className="panel">` → `PageHeader` (tên, mô tả một dòng, `help` cho giải thích dài, `tag` trạng thái, `back` ở form) → `HotkeyBar` → `Stats` (nếu có) → `FilterBar` → `DataTable`. Khoảng cách do `.panel` lo, không tự đặt margin.
+- Một nút `primary` mỗi màn hình. Danh sách: `<HotkeyBar list>` (F1 F2 F8 tự xuống thanh đáy). Form: `<HotkeyBar save={đang sửa}>` hoặc `VoucherFormKeys` (điện thoại: nút xuống đáy).
+- Màu, cỡ chữ chỉ lấy từ `theme.ts` và biến ở đầu `index.css`; không viết mã màu mới trong trang. Nhãn: green xong, blue đang làm, gold / orange chú ý, red trễ, hỏng. Thanh %: `PctBar`.
+- Danh sách phiếu khai `card={(r) => …}` ở `DataTable` để điện thoại hiện dạng thẻ. Khối nội dung: `className="card"`; ẩn / hiện theo máy: `d-only`, `m-only`.
+
 ## 2. Dùng lại, không viết mới
-- Component (`components.tsx`): `PageHeader`, `StatusTag`, `ExcelButton`, `VoucherActions`, `AuditFooter`, `ItemSelect`, `ZoneSelect`, `WiPicker`, `NumInput` (mọi ô số, tiền thêm `money`), `CatalogSelect` / `ExpenseSelect` / `PopupFoot` (`quickadd.tsx`: ô chọn danh mục có + Thêm mới), `useDraft` (`lib/draft.ts`: giữ phiếu mới nhập dở), `CopyButton`, `LinesTable` + `LinesFoot` (dòng phiếu, tự thành thẻ trên điện thoại), `ImageField`, `Thumbs`, `NoProject`.
+- Component (`components.tsx`): `PageHeader`, `Stats`, `FilterBar`, `PctBar`, `StatusTag`, `ExcelButton`, `VoucherActions`, `AuditFooter`, `ItemSelect`, `ZoneSelect`, `WiPicker`, `NumInput` (mọi ô số, tiền thêm `money`), `CatalogSelect` / `ExpenseSelect` / `PopupFoot` (`quickadd.tsx`: ô chọn danh mục có + Thêm mới), `useDraft` (`lib/draft.ts`: giữ phiếu mới nhập dở), `CopyButton`, `LinesTable` + `LinesFoot` (dòng phiếu, tự thành thẻ trên điện thoại), `ImageField`, `Thumbs`, `NoProject`.
 - Ngữ cảnh: `useApp()` (dự án đang chọn), `useLookups()` (vật tư, đơn vị, tổ đội, phân khu).
 - Định dạng (`lib/format.ts`): `fmtMoney`, `fmtQty`, `fmtDate`, `toISO`; đọc số gõ tay / dán Excel dùng `parseNum`.
 - Hằng số (`lib/constants.ts`): trạng thái, vai trò, loại phiếu – thêm vào đây nếu cần, không viết cứng trong trang.

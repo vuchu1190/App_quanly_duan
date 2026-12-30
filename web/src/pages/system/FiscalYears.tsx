@@ -36,7 +36,7 @@ export default function FiscalYears() {
   return (
     <div className="panel">
       <PageHeader title="Năm tài chính" sub="Năm tài chính = năm dương lịch (01/01 – 31/12). Phiếu, PO chỉ lập được trong năm đã tạo. Chọn năm làm việc ở ô năm trên cùng (hoặc Enter ở dòng năm)." />
-      <HotkeyBar actions={[
+      <HotkeyBar list actions={[
         { k: 'F1', run: cur && (() => setYear(cur.year)), label: 'Làm việc năm này', hint: 'Chọn năm làm việc' },
         { k: 'F4', run: isAdmin && hi && (() => create(hi + 1)), label: hi ? `Tạo năm ${hi + 1}` : 'Tạo năm', primary: true },
         { k: 'F5', run: isAdmin && lo && (() => create(lo - 1)), label: lo ? `Tạo năm cũ ${lo - 1}` : 'Tạo năm cũ' },

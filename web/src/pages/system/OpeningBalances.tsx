@@ -53,7 +53,7 @@ export default function OpeningBalances() {
   return (
     <div className="panel">
       <PageHeader title="Số dư đầu kỳ" sub={`${project?.code} – ${project?.name}. Nhập số liệu khi dự án bắt đầu dùng app. Các năm sau số dư tự chuyển, không phải nhập lại.`} />
-      <HotkeyBar actions={[
+      <HotkeyBar list actions={[
         { k: 'F1', run: sel && (() => open(sel)), hint: 'Xem dòng đang chọn' },
         { k: 'F2', run: canEdit && sel && (() => open(sel, true)), hint: 'Mở thẳng ở chế độ Sửa' },
         { k: 'F4', run: canEdit && create, primary: true, label: tab === 'stock' ? 'Phiếu tồn đầu kỳ' : tab === 'cash' ? 'Số dư quỹ' : 'Thẻ tài sản / CCDC' },

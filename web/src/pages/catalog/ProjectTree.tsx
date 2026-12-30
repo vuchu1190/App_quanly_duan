@@ -124,25 +124,24 @@ export default function ProjectTree() {
   return (
     <div className="panel">
       <PageHeader title="Dự án, vị trí, hạng mục"
-        sub="Vị trí chia bao nhiêu cấp cũng được (Tháp → Tầng → Căn → Phòng). Hạng mục (◆) gắn ở vị trí nào cũng được, là nơi nhận PO, phiếu, tiến độ. Dự án, vị trí, hạng mục đã phát sinh PO, phiếu, tiến độ thì không xóa được." extra={<>
+        sub="Cây vị trí của dự án và các hạng mục thi công" help="Vị trí chia bao nhiêu cấp cũng được (Tháp → Tầng → Căn → Phòng). Hạng mục (◆) gắn ở vị trí nào cũng được, là nơi nhận PO, phiếu, tiến độ. Dự án, vị trí, hạng mục đã phát sinh PO, phiếu, tiến độ thì không xóa được." extra={<>
         {isAdmin && <Button icon={<PlusOutlined />} onClick={() => open({ type: 'project' })}>Thêm dự án</Button>}
-        {project && editable && <Button icon={<PlusOutlined />} onClick={() => open({ type: 'zone', parent: null })}>Thêm vị trí cấp 1</Button>}
+        {project && editable && selZone && <Button icon={<PlusOutlined />} onClick={() => open({ type: 'zone', parent: null })}>Thêm vị trí cấp 1</Button>}
         {project && editable && <Button onClick={() => setLevels(true)}>Tên các cấp</Button>}
         {project && editable && <Button onClick={() => setPaste(true)}>Dán từ Excel</Button>}
         {project && editable && <ImportButton def={imp.zones} />}
       </>} />
-      <HotkeyBar actions={[
-        { k: 'F1', disabled: true, hint: 'Bấm vào cây bên trái để xem' },
+      <HotkeyBar save={editing} actions={[
         { k: 'F2', run: !editing && !!sel?.id && canSave && startEdit, hint: sel?.id ? (canSave ? 'Sửa mục đang chọn' : 'Cần quyền Sửa') : 'Bấm vào cây bên trái để chọn' },
         { k: 'F3', run: editing && canSave && save, primary: editing, label: 'Ghi', hint: 'Ghi rồi về chế độ Xem' },
-        { k: 'F4', run: !editing && project && editable && (() => open({ type: 'zone', parent: selZone })), label: selZone ? 'Vị trí con' : 'Vị trí cấp 1', hint: 'Thêm vị trí (đang chọn vị trí thì thêm vị trí con)' },
+        { k: 'F4', run: !editing && project && editable && (() => open({ type: 'zone', parent: selZone })), primary: true, label: selZone ? 'Thêm vị trí con' : 'Thêm vị trí', hint: 'Thêm vị trí (đang chọn vị trí thì thêm vị trí con)' },
         { k: 'F5', run: () => document.querySelector<HTMLInputElement>('.tree-search input')?.focus(), label: 'Tìm' },
         { k: 'F8', run: canDel && (() => modalApi.confirm({ title: delTitle, okText: 'Xóa', okButtonProps: { danger: true }, cancelText: 'Thôi', onOk: del })), danger: true,
           hint: 'Xóa vị trí / hạng mục chưa phát sinh (cần tích Xóa), dự án chưa phát sinh (Quản trị). Dự án đã có số liệu: Hệ thống → Dữ liệu' },
       ]} extra={sel && <EscHint editing={editing} />} />
-      <Row gutter={16}>
+      <Row gutter={[20, 20]}>
         <Col xs={24} md={12}>
-          {project ? <>
+          <div className="card">{project ? <>
             <Space wrap style={{ marginBottom: 8 }}>
               <Input.Search className="tree-search" allowClear placeholder="Tìm: sàn wc, T05, căn 05-01…" style={{ width: 260 }} onChange={(e) => setSearch(e.target.value)} />
               <Button size="small" onClick={() => setExpanded(allKeys)}>Mở hết</Button>
@@ -151,11 +150,11 @@ export default function ProjectTree() {
             <Tree showLine treeData={data} expandedKeys={search ? allKeys : expanded ?? defKeys} onExpand={(k) => setExpanded(k)}
               selectedKeys={sel?.id ? [(sel.type === 'project' ? 'p:' : sel.type === 'zone' ? 'z:' : 'w:') + sel.id] : []}
               onSelect={(k) => { const key = String(k[0] || ''); const [t, id] = key.split(':'); if (t === 'p') open({ type: 'project', id }); if (t === 'z') open({ type: 'zone', id }); if (t === 'w') open({ type: 'wi', id }) }} />
-          </> : <Typography.Text type="secondary">Chưa có dự án. Bấm Thêm dự án.</Typography.Text>}
+          </> : <Typography.Text type="secondary">Chưa có dự án. Bấm Thêm dự án.</Typography.Text>}</div>
         </Col>
         <Col xs={24} md={12}>
           {sel && (
-            <div style={{ border: '1px solid #eee', borderRadius: 6, padding: 12 }}>
+            <div className="card">
               <Typography.Title level={5} style={{ marginTop: 0 }}>
                 {sel.type === 'project' ? 'Dự án' : sel.type === 'zone' ? `Vị trí (${levelName(project, lvl)})` : 'Hạng mục'}{sel.id ? '' : ' mới'}
               </Typography.Title>

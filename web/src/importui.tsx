@@ -16,7 +16,7 @@ export function ImportButton({ def, onDone }: { def: ImportDef; onDone?: () => v
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button icon={<CloudUploadOutlined />} onClick={() => setOpen(true)}>Nhập từ Excel</Button>
+      <Button className="d-only" icon={<CloudUploadOutlined />} onClick={() => setOpen(true)}>Nhập từ Excel</Button>
       {open && <ImportModal def={def} onClose={(done) => { setOpen(false); if (done) onDone?.() }} />}
     </>
   )

@@ -1,10 +1,10 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { Alert, App as AntApp, Button, Card, Drawer, Form, Grid, Input, Layout, Menu, Modal, Select, Space, Spin, Tabs, Typography } from 'antd'
+import { Alert, App as AntApp, Button, Card, Drawer, Dropdown, Form, Grid, Input, Layout, Menu, Modal, Select, Space, Spin, Typography } from 'antd'
 import {
   DashboardOutlined, AppstoreOutlined, ShoppingCartOutlined, InboxOutlined, ToolOutlined, AreaChartOutlined,
-  WalletOutlined, BarChartOutlined, SettingOutlined, MenuOutlined, LogoutOutlined, ImportOutlined, ExportOutlined, KeyOutlined,
+  WalletOutlined, BarChartOutlined, SettingOutlined, MenuOutlined, LogoutOutlined, ImportOutlined, ExportOutlined, KeyOutlined, DownOutlined,
 } from '@ant-design/icons'
 import { configured, rpc, sb, viError } from './lib/supabase'
 import { LEAVE, passLeave, pendingEdit } from './lib/leave'
@@ -95,72 +95,81 @@ function MainLayout() {
   const [drawer, setDrawer] = useState(false)
   const [pwOpen, setPwOpen] = useState(false)
 
+  // 3 nhóm (v4.0): việc hằng ngày trước, tra cứu, rồi thiết lập (ít dùng)
+  const group = (key: string, label: string, children: any[]) => { const c = children.filter(Boolean); return c.length > 0 && { key, type: 'group', label, children: c } }
   const items: any[] = [
-    { key: '/', icon: <DashboardOutlined />, label: 'Tổng quan' },
-    (perm('catalog', 'view') || perm('zone', 'view')) && { key: 'cat', icon: <AppstoreOutlined />, label: 'Danh mục', children: [
-      perm('catalog', 'view') && { key: '/catalog/items', label: 'Danh mục vật tư' },
-      perm('zone', 'view') && { key: '/catalog/projects', label: 'Dự án, vị trí, hạng mục' },
-      perm('catalog', 'view') && { key: '/catalog/small', label: 'Danh mục khác' },
-    ].filter(Boolean) },
-    perm('po', 'view') && { key: '/po', icon: <ShoppingCartOutlined />, label: 'Cấp vật tư (PO)' },
-    perm('stock', 'view') && { key: 'stock', icon: <InboxOutlined />, label: 'Kho dự án', children: [
-      { key: '/stock?type=NK', label: '1. Nhập kho dự án' },
-      { key: '/stock?type=XK', label: '2. Xuất thi công' },
-      { key: '/stock?type=TL', label: '3. Trả lại kho dự án' },
-      { key: '/stock?type=TT', label: '4. Trả kho tổng' },
-      { key: '/stock?type=XH', label: '5. Xuất hủy' },
-      { key: '/stock', label: 'Tất cả phiếu' },
-    ] },
-    perm('asset', 'view') && { key: 'assets', icon: <ToolOutlined />, label: 'Tài sản & CCDC', children: [
-      { key: '/assets', label: 'Sổ tài sản & CCDC' },
-      { key: '/assets/vouchers', label: 'Phiếu bàn giao TS, CCDC' },
-    ] },
-    perm('progress', 'view') && { key: 'progress', icon: <AreaChartOutlined />, label: 'Tiến độ thi công', children: [
-      { key: '/progress/update', label: perm('progress', 'edit') ? 'Cập nhật tiến độ' : 'Lịch sử cập nhật' },
-    ] },
-    perm('cash', 'view') && { key: '/cash', icon: <WalletOutlined />, label: 'Quỹ tiền mặt' },
-    perm('report', 'view') && { key: 'rep', icon: <BarChartOutlined />, label: 'Báo cáo', children: [
-      { key: '/reports/stock', label: 'Tồn kho dự án & thẻ kho' },
-      { key: '/reports/issue', label: 'Xuất thi công theo vị trí' },
-      { key: '/reports/return-cancel', label: 'Tổng trả lại & hủy' },
-      { key: '/reports/supply', label: 'Tiến độ cấp hàng' },
-      { key: '/reports/progress', label: 'Tiến độ thi công' },
-      perm('cash', 'view') && { key: '/reports/cash', label: 'Sổ quỹ & chi phí' },
-    ].filter(Boolean) },
-    { key: 'sys', icon: <SettingOutlined />, label: 'Hệ thống', children: [
-      isAdmin && { key: '/system/users', label: 'Người dùng & phân quyền' },
-      (isAdmin || perm('lock', 'view') || perm('system', 'view')) && { key: '/system/years', label: 'Năm tài chính' },
-      (isAdmin || perm('system', 'view')) && { key: '/system/opening', label: 'Số dư đầu kỳ' },
-      perm('system', 'view') && { key: '/system/numbering', label: 'Đánh số phiếu' },
-      perm('lock', 'view') && { key: '/system/locks', label: 'Khóa sổ' },
-      perm('system', 'view') && { key: '/system/log', label: 'Nhật ký' },
-      { key: '/system/data', label: 'Dữ liệu' },
-    ].filter(Boolean) },
+    group('g1', 'Công việc hằng ngày', [
+      { key: '/', icon: <DashboardOutlined />, label: 'Tổng quan' },
+      perm('po', 'view') && { key: '/po', icon: <ShoppingCartOutlined />, label: 'Cấp vật tư (PO)' },
+      perm('stock', 'view') && { key: 'stock', icon: <InboxOutlined />, label: 'Kho dự án', children: [
+        { key: '/stock?type=NK', label: '1. Nhập kho dự án' },
+        { key: '/stock?type=XK', label: '2. Xuất thi công' },
+        { key: '/stock?type=TL', label: '3. Trả lại kho dự án' },
+        { key: '/stock?type=TT', label: '4. Trả kho tổng' },
+        { key: '/stock?type=XH', label: '5. Xuất hủy' },
+        { key: '/stock', label: 'Tất cả phiếu' },
+      ] },
+      perm('asset', 'view') && { key: 'assets', icon: <ToolOutlined />, label: 'Tài sản & CCDC', children: [
+        { key: '/assets', label: 'Sổ tài sản & CCDC' },
+        { key: '/assets/vouchers', label: 'Phiếu bàn giao TS, CCDC' },
+      ] },
+      perm('progress', 'view') && { key: 'progress', icon: <AreaChartOutlined />, label: 'Tiến độ thi công', children: [
+        { key: '/progress/update', label: perm('progress', 'edit') ? 'Cập nhật tiến độ' : 'Lịch sử cập nhật' },
+      ] },
+      perm('cash', 'view') && { key: '/cash', icon: <WalletOutlined />, label: 'Quỹ tiền mặt' },
+    ]),
+    group('g2', 'Tra cứu', [
+      perm('report', 'view') && { key: 'rep', icon: <BarChartOutlined />, label: 'Báo cáo', children: [
+        { key: '/reports/stock', label: 'Tồn kho dự án & thẻ kho' },
+        { key: '/reports/issue', label: 'Xuất thi công theo vị trí' },
+        { key: '/reports/return-cancel', label: 'Tổng trả lại & hủy' },
+        { key: '/reports/supply', label: 'Tiến độ cấp hàng' },
+        { key: '/reports/progress', label: 'Tiến độ thi công' },
+        perm('cash', 'view') && { key: '/reports/cash', label: 'Sổ quỹ & chi phí' },
+      ].filter(Boolean) },
+    ]),
+    group('g3', 'Thiết lập', [
+      (perm('catalog', 'view') || perm('zone', 'view')) && { key: 'cat', icon: <AppstoreOutlined />, label: 'Danh mục', children: [
+        perm('catalog', 'view') && { key: '/catalog/items', label: 'Danh mục vật tư' },
+        perm('zone', 'view') && { key: '/catalog/projects', label: 'Dự án, vị trí, hạng mục' },
+        perm('catalog', 'view') && { key: '/catalog/small', label: 'Danh mục khác' },
+      ].filter(Boolean) },
+      { key: 'sys', icon: <SettingOutlined />, label: 'Hệ thống', children: [
+        isAdmin && { key: '/system/users', label: 'Người dùng & phân quyền' },
+        (isAdmin || perm('lock', 'view') || perm('system', 'view')) && { key: '/system/years', label: 'Năm tài chính' },
+        (isAdmin || perm('system', 'view')) && { key: '/system/opening', label: 'Số dư đầu kỳ' },
+        perm('system', 'view') && { key: '/system/numbering', label: 'Đánh số phiếu' },
+        perm('lock', 'view') && { key: '/system/locks', label: 'Khóa sổ' },
+        perm('system', 'view') && { key: '/system/log', label: 'Nhật ký' },
+        { key: '/system/data', label: 'Dữ liệu' },
+      ].filter(Boolean) },
+    ]),
   ].filter(Boolean)
 
   // Màn hình chỉ mở khi có quyền Xem, đúng như menu (dữ liệu thật vẫn do cơ sở dữ liệu chặn)
   const see = (...mods: string[]) => (el: ReactNode) => (isAdmin || mods.some((m) => perm(m, 'view')) ? el : <NoPerm />)
   const selected = loc.pathname + (loc.pathname === '/stock' && loc.search ? loc.search : '')
-  const menu = <Menu mode="inline" items={items} selectedKeys={[selected]} defaultOpenKeys={mobile ? [] : ['stock']}
+  const openKeys = items.flatMap((g) => g.children).filter((x: any) => x.children?.some((c: any) => c.key === selected || c.key === loc.pathname)).map((x: any) => x.key)
+  const menu = <Menu mode="inline" inlineIndent={16} items={items} selectedKeys={[selected]} defaultOpenKeys={openKeys}
     onClick={(e) => { nav(e.key); setDrawer(false) }} style={{ borderInlineEnd: 0 }} />
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      {!mobile && <Layout.Sider width={236} theme="light" style={{ borderRight: '1px solid #eee' }}>
+      {!mobile && <Layout.Sider width={248} theme="light" style={{ borderRight: '1px solid #e1e5e1' }}>
         <div className="side"><Brand /><div className="side-menu">{menu}</div><AppVersion /></div>
       </Layout.Sider>}
       <Layout>
-        <Layout.Header className="no-print" style={{ background: '#fff', padding: '0 12px', display: 'flex', alignItems: 'center', gap: 8, borderBottom: '1px solid #eee', height: 52 }}>
-          {mobile && <Button icon={<MenuOutlined />} onClick={() => setDrawer(true)} />}
-          <Select value={projectId ?? undefined} onChange={switchProject} style={{ minWidth: mobile ? 150 : 260 }} placeholder="Chọn dự án"
+        <header className="top no-print">
+          {mobile && <Button type="text" icon={<MenuOutlined />} onClick={() => setDrawer(true)} aria-label="Mở menu" />}
+          <Select value={projectId ?? undefined} onChange={switchProject} variant={mobile ? 'borderless' : 'outlined'} popupMatchSelectWidth={false} style={{ flex: mobile ? 1 : undefined, minWidth: mobile ? 0 : 280, fontWeight: 500 }} placeholder="Chọn dự án"
             options={projects.map((p) => ({ value: p.id, label: `${p.code} – ${p.name}` }))} />
-          <Select value={year} onChange={setYear} style={{ width: mobile ? 84 : 120 }} title="Năm tài chính"
+          <Select value={year} onChange={setYear} variant={mobile ? 'borderless' : 'outlined'} style={{ width: mobile ? 84 : 124 }} title="Năm tài chính"
             options={[...years].reverse().map((y) => ({ value: y, label: mobile ? String(y) : `Năm ${y}` }))} />
-          <div style={{ flex: 1 }} />
-          {!mobile && <Typography.Text>{profile?.full_name}</Typography.Text>}
-          <Button icon={<KeyOutlined />} onClick={() => setPwOpen(true)} title="Đổi mật khẩu" />
-          <Button icon={<LogoutOutlined />} onClick={() => sb.auth.signOut()} title="Đăng xuất" />
-        </Layout.Header>
+          {!mobile && <div style={{ flex: 1 }} />}
+          <Dropdown trigger={['click']} menu={{ items: [{ key: 'pw', icon: <KeyOutlined />, label: 'Đổi mật khẩu' }, { key: 'out', icon: <LogoutOutlined />, label: 'Đăng xuất' }], onClick: (e) => (e.key === 'pw' ? setPwOpen(true) : sb.auth.signOut()) }}>
+            <Button type="text" style={{ paddingInline: 8 }} aria-label={`Tài khoản ${profile?.full_name ?? ''}`}><span className="avatar">{(profile?.full_name || '?').trim().split(' ').pop()![0]?.toUpperCase()}</span>{!mobile && <>{profile?.full_name}<DownOutlined style={{ fontSize: 12, marginInlineStart: 8 }} /></>}</Button>
+          </Dropdown>
+        </header>
         <Layout.Content className="content">
           {!pid && !isAdmin && loc.pathname !== '/' ? <NoProject /> : catErr ? <LoadFailed err={catErr} onRetry={reloadLk} /> : (
             <ErrorBoundary path={loc.pathname}><Suspense fallback={Waiting}>
@@ -206,12 +215,10 @@ function MainLayout() {
       <Drawer open={drawer} onClose={() => setDrawer(false)} placement="left" size={270} title={<Brand />} styles={{ header: { padding: 0 }, body: { padding: 0, display: 'flex', flexDirection: 'column' } }}>
         <div className="side-menu">{menu}</div><AppVersion />
       </Drawer>
-      {perm('stock', 'edit') && <nav className="bottom-nav no-print">
-        <Link to="/stock/new?type=NK"><ImportOutlined />Nhập kho</Link>
-        <Link to="/stock/new?type=XK"><ExportOutlined />Xuất thi công</Link>
-        {perm('progress', 'view') && <Link to="/progress/update"><AreaChartOutlined />Tiến độ</Link>}
-        {perm('asset', 'view') && <Link to="/assets"><ToolOutlined />Tài sản</Link>}
-        {perm('report', 'view') && <Link to="/reports/stock"><InboxOutlined />Tồn kho</Link>}
+      {perm('stock', 'view') && <nav className="bottom-nav no-print" aria-label="Truy cập nhanh">
+        {([['/stock?type=NK', 'Nhập kho', <ImportOutlined />, 'stock'], ['/stock?type=XK', 'Xuất', <ExportOutlined />, 'stock'], ['/progress/update', 'Tiến độ', <AreaChartOutlined />, 'progress'],
+          ['/assets', 'Tài sản', <ToolOutlined />, 'asset'], ['/reports/stock', 'Tồn kho', <InboxOutlined />, 'report']] as [string, string, ReactNode, string][])
+          .filter(([, , , m]) => perm(m, 'view')).map(([to, label, icon]) => <Link key={to} to={to} className={selected === to ? 'on' : undefined}>{icon}{label}</Link>)}
       </nav>}
     </Layout>
   )
@@ -221,18 +228,15 @@ function MainLayout() {
 const APP_NAME = 'Quản lý Dự án'
 function Brand() {
   return (
-    <div>
-      <div className="brand-bar"><i /><i /></div>
-      <div className="brand">
-        <img src="/logo-mark.png" alt="Logo Thiên Sơn Stone Group" />
-        <div><div className="brand-name"><span className="g">THIÊN SƠN</span> <span className="r">STONE GROUP</span></div><div className="brand-app">{APP_NAME}</div></div>
-      </div>
+    <div className="brand">
+      <img src="/logo-mark.png" alt="Logo Thiên Sơn Stone" />
+      <div><div className="brand-name">Thiên Sơn Stone</div><div className="brand-app">{APP_NAME}</div></div>
     </div>
   )
 }
 // Số phiên bản ở góc dưới menu (lấy từ web/package.json, ngày = ngày build)
 function AppVersion() {
-  return <div className="app-version" title={`Bản build ngày ${__BUILD_DATE__}`}><span>Phiên bản <b>v{__APP_VERSION__}</b></span><span>{__BUILD_DATE__}</span></div>
+  return <div className="app-version" title={`Bản build ngày ${__BUILD_DATE__}`}>Phiên bản v{__APP_VERSION__} · {__BUILD_DATE__}</div>
 }
 
 function Login() {
@@ -253,19 +257,18 @@ function Login() {
     } catch (e: any) { message.error(viError(e.message)) } finally { setBusy(false) }
   }
   return (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', padding: 16 }}>
-      <Card style={{ width: 380 }} title={<Brand />} styles={{ header: { padding: 0 } }}>
-        <Typography.Title level={4} style={{ marginTop: 0 }}>{APP_NAME}</Typography.Title>
-        <Tabs activeKey={tab} onChange={setTab} items={[{ key: 'in', label: 'Đăng nhập' }, { key: 'reset', label: 'Quên mật khẩu' }]} />
-        <Form layout="vertical" onFinish={submit}>
-          <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email' }]}><Input autoComplete="email" /></Form.Item>
-          {tab !== 'reset' && <Form.Item name="password" label="Mật khẩu" rules={[{ required: true, min: 6 }]}><Input.Password /></Form.Item>}
-          <Button type="primary" htmlType="submit" block loading={busy}>{tab === 'in' ? 'Đăng nhập' : 'Gửi email'}</Button>
-        </Form>
-        <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0, fontSize: 13 }}>Chưa có tài khoản? Liên hệ Quản trị để được cấp.</Typography.Paragraph>
-        <Typography.Paragraph type="secondary" style={{ marginTop: 4, marginBottom: 0, fontSize: 12, textAlign: 'center' }}>Phiên bản v{__APP_VERSION__} · {__BUILD_DATE__}</Typography.Paragraph>
-      </Card>
-    </div>
+    <main className="login"><div>
+      <img src="/logo-mark.png" alt="Logo Thiên Sơn Stone" />
+      <h1>{APP_NAME}</h1>
+      <p className="sub" style={{ margin: '4px 0 24px' }}>Ban Thi công, Thiên Sơn Stone</p>
+      <Form layout="vertical" size="large" requiredMark={false} onFinish={submit}>
+        <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email', message: 'Nhập đúng email' }]}><Input autoComplete="email" /></Form.Item>
+        {tab !== 'reset' && <Form.Item name="password" label="Mật khẩu" rules={[{ required: true, min: 6, message: 'Nhập mật khẩu, ít nhất 6 ký tự' }]}><Input.Password autoComplete="current-password" /></Form.Item>}
+        <Button type="primary" htmlType="submit" block loading={busy}>{tab === 'in' ? 'Đăng nhập' : 'Gửi email đặt lại mật khẩu'}</Button>
+      </Form>
+      <Button type="link" style={{ padding: 0, marginTop: 12 }} onClick={() => setTab(tab === 'in' ? 'reset' : 'in')}>{tab === 'in' ? 'Quên mật khẩu' : 'Quay lại đăng nhập'}</Button>
+      <p className="sub small">Chưa có tài khoản? Liên hệ Quản trị để được cấp.<br />Phiên bản v{__APP_VERSION__} · {__BUILD_DATE__}</p>
+    </div></main>
   )
 }
 

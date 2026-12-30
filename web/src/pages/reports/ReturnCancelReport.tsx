@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Col, DatePicker, Row, Typography } from 'antd'
 import dayjs from 'dayjs'
-import { ReportKeys } from '../../hotkeys'
+import { ReportKeys, useShowFilter } from '../../hotkeys'
 import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, DataTable } from '../../components'
 import { fmtPct, fmtQty, toISO } from '../../lib/format'
@@ -10,7 +10,7 @@ import { useLoad } from '../../lib/load'
 
 // Tổng trả lại & hủy: theo vật tư, theo lý do hủy, theo tổ đội trả lại
 export default function ReturnCancelReport() {
-  const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
+  const [showFilter, setShowFilter] = useShowFilter()
   const { projectId, project } = useApp()
   const { itemById, unitName, reasons, crews } = useLookups()
   // v3.0: lọc trong năm tài chính đang chọn (năm khác: cả năm)

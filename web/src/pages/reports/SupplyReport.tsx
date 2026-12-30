@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Select, Table, Tag } from 'antd'
 import dayjs from 'dayjs'
-import { ReportKeys } from '../../hotkeys'
+import { ReportKeys, useShowFilter } from '../../hotkeys'
 import { useApp, useLookups } from '../../context'
-import { DataTable, ExcelButton, LevelSelect, NoProject, PageHeader, WiNameSelect, ZoneSelect, useLevel, useLevelColumns } from '../../components'
+import { DataTable, ExcelButton, LevelSelect, NoProject, PageHeader, WiNameSelect, ZoneSelect, useLevel, useLevelColumns, PctBar, Stats } from '../../components'
 import { ITEM_CATS, PO_TYPES } from '../../lib/constants'
 import { fmtDate, fmtPct, fmtQty, toISO } from '../../lib/format'
 import { rollup } from '../../lib/tree'
@@ -14,7 +14,7 @@ import { useLoad } from '../../lib/load'
 // Tiến độ cấp hàng theo vị trí nhiều cấp → hạng mục → vật tư.
 // Gộp từ cấp hạng mục trở lên chỉ cộng vật tư chính đơn vị m² (khác đơn vị không cộng thẳng).
 export default function SupplyReport() {
-  const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
+  const [showFilter, setShowFilter] = useShowFilter()
   const { projectId, project } = useApp()
   const { itemById, unitName, wiById, units, tree } = useLookups()
   const [lines, setLines] = useState<any[]>([])
@@ -57,14 +57,17 @@ export default function SupplyReport() {
 
   const sum = (k: string) => rows.reduce((s, r) => s + r[k], 0)
   const today = toISO(dayjs())!
+  const late = (r: any) => !!r.need && r.need < today && r.pct < 100
   if (!projectId) return <NoProject />
   return (
     <div className="panel">
-      <PageHeader title="Tiến độ cấp hàng" sub="Đã cấp = nhập từ Kho tổng − trả Kho tổng. Cấp thừa ở chỗ này không bù cho chỗ khác đang thiếu; hết thiếu mà vượt PO thì hiện số thật kèm cảnh báo. Xem ở cấp vị trí hoặc hạng mục: chỉ cộng vật tư chính (m²)." extra={
+      <PageHeader title="Tiến độ cấp hàng" sub="Đã cấp = nhập từ Tổng kho trừ trả Tổng kho" help="Cấp thừa ở chỗ này không bù cho chỗ khác đang thiếu; hết thiếu mà vượt PO thì hiện số thật kèm cảnh báo. Xem ở cấp vị trí hoặc hạng mục: chỉ cộng vật tư chính (m²)." extra={
         <ExcelButton name={`tien-do-cap-hang-${project?.code}`} rows={rows} cols={[...xcols, ...(level > D ? [{ title: 'Phân loại', value: (r: any) => ITEM_CATS[r.item?.category] }] : []),
           { title: 'ĐVT', value: unitOf }, { title: 'KL PO', key: 'qty' }, { title: 'Đã nhập', key: 'received' }, { title: 'Đã trả Kho tổng', key: 'returned' },
           { title: 'Đã cấp', key: 'supplied' }, { title: 'Còn thiếu', key: 'remain' }, { title: '%', value: (r) => r.pct?.toFixed(1) }, { title: 'Ngày cần hàng', value: (r) => fmtDate(r.need) }]} />} />
       <ReportKeys showFilter={showFilter} setShowFilter={setShowFilter} />
+      {level <= D && rows.length > 0 && <Stats items={[{ label: 'Khối lượng PO', value: fmtQty(sum('qty')) + ' m²' }, { label: 'Đã cấp đúng PO', value: fmtQty(sum('ok')) + ' m²' }, { label: 'Còn thiếu', value: fmtQty(sum('remain')) + ' m²' },
+        { label: 'Dòng trễ hẹn', value: rows.filter(late).length, bad: rows.some(late) }]} />}
       {showFilter && <div className="filters">
         <ZoneSelect value={zone} onChange={setZone} style={{ width: 220 }} placeholder="Vị trí (gồm vị trí con)" />
         <WiNameSelect value={hm} onChange={setHm} />
@@ -82,23 +85,23 @@ export default function SupplyReport() {
         </Table.Summary.Row> : null}
         columns={[
           ...cols,
-          { title: 'ĐVT', dataIndex: 'unit', width: level > D ? 70 : 120 },
-          { title: 'KL PO', dataIndex: 'qty', align: 'right', width: 110, render: fmtQty },
-          { title: 'Đã nhập', dataIndex: 'received', align: 'right', width: 110, render: fmtQty },
-          { title: 'Trả Kho tổng', dataIndex: 'returned', align: 'right', width: 110, render: fmtQty },
-          { title: 'Đã cấp', dataIndex: 'supplied', align: 'right', width: 110, render: fmtQty },
-          { title: 'Còn thiếu', dataIndex: 'remain', align: 'right', width: 110, render: fmtQty },
-          { title: '%', dataIndex: 'pct', align: 'right', width: 90, render: (v: any) => v === null || v === undefined ? '—' : v > 100 ? <Tag color="gold">{fmtPct(v)}</Tag> : fmtPct(v) },
-          { title: 'Cần hàng', dataIndex: 'need', width: 110, render: (v: any, r: any) => <span style={{ color: v && v < today && r.pct < 100 ? '#cf1322' : undefined }}>{fmtDate(v)}</span> },
+          { title: 'ĐVT', dataIndex: 'unit', width: level > D ? 70 : 105 },
+          { title: 'KL PO', dataIndex: 'qty', align: 'right', width: 98, render: fmtQty },
+          { title: 'Đã nhập', dataIndex: 'received', align: 'right', width: 98, render: fmtQty },
+          { title: 'Trả Kho tổng', dataIndex: 'returned', align: 'right', width: 98, render: fmtQty },
+          { title: 'Đã cấp', dataIndex: 'supplied', align: 'right', width: 98, render: fmtQty },
+          { title: 'Còn thiếu', dataIndex: 'remain', align: 'right', width: 98, render: fmtQty },
+          { title: 'Tỷ lệ', dataIndex: 'pct', width: 170, render: (v: any) => <PctBar v={v} /> },
+          { title: 'Cần hàng', dataIndex: 'need', width: 120, render: (v: any, r: any) => late(r) ? <Tag color="red">{fmtDate(v)}</Tag> : fmtDate(v) },
         ]} />
       {outRows.length > 0 && <>
         <h4 style={{ margin: '16px 0 8px' }}>Ngoài PO <Tag>không tính vào % cấp</Tag></h4>
         <DataTable id="supply-outside" load={load} rowKey="key" size="small" dataSource={outRows} pagination={false} columns={[
           { title: 'Vật tư', key: 'item', width: 280, sortValue: (r: any) => r.item?.code, render: (_: any, r: any) => r.item && `${r.item.code} – ${r.item.name}` },
           { title: 'ĐVT', key: 'unit', width: 70, render: (_: any, r: any) => unitName(r.item?.unit_id) },
-          { title: 'Đã nhập', dataIndex: 'received', align: 'right', width: 110, render: fmtQty },
-          { title: 'Trả Kho tổng', dataIndex: 'returned', align: 'right', width: 110, render: fmtQty },
-          { title: 'Đã cấp', dataIndex: 'supplied', align: 'right', width: 110, render: fmtQty },
+          { title: 'Đã nhập', dataIndex: 'received', align: 'right', width: 98, render: fmtQty },
+          { title: 'Trả Kho tổng', dataIndex: 'returned', align: 'right', width: 98, render: fmtQty },
+          { title: 'Đã cấp', dataIndex: 'supplied', align: 'right', width: 98, render: fmtQty },
         ]} />
       </>}
     </div>

@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { App as AntApp, Input, Select, Table, Tabs, Typography } from 'antd'
+import { App as AntApp, Input, Select, Table, Tabs } from 'antd'
 import { useApp, useLookups } from '../../context'
-import { PageHeader } from '../../components'
+import { PageHeader, FilterBar } from '../../components'
 import { ImportButton, useBulkDelete } from '../../importui'
 import { EscHint, HotkeyBar, ROW_SELECTED_BG, RowKeyHint, enterToNext, focusFirst, useConfirmLeave, useEscape, useRowKeys } from '../../hotkeys'
 import { useImports } from '../../imports'
@@ -15,7 +15,7 @@ export default function SmallCatalogs() {
   const [tab, setTab] = useState(useSearchParams()[0].get('tab') || 'units')
   return (
     <div className="panel">
-      <PageHeader title="Danh mục khác" sub="Chọn dòng → F2 sửa → F3 ghi · Esc thoát sửa. Mục chưa phát sinh ở phiếu thì xóa được (tích chọn rồi F8); đã phát sinh thì không xóa." />
+      <PageHeader title="Danh mục khác" sub="Đơn vị tính, tổ đội, lý do hủy, chi phí, kho" help="Chọn dòng, F2 sửa, F3 ghi, Esc thoát sửa. Mục chưa phát sinh ở phiếu thì xóa được (tích chọn rồi F8); đã phát sinh thì không xóa." />
       <Tabs activeKey={tab} onChange={setTab} destroyOnHidden items={SMALL_CATALOGS.map((t) => ({ key: t.key, label: t.label, children: <EditTable def={t} /> }))} />
     </div>
   )
@@ -31,7 +31,6 @@ function EditTable({ def }: { def: typeof SMALL_CATALOGS[number] }) {
   const [draft, setDraft] = useState<any>({})
   const [dirty, setDirty] = useState(false)
   const [text, setText] = useState('')
-  const [showFilter, setShowFilter] = useState(false)
   const leave = useConfirmLeave()
   useLeaveGuard(!!editId && dirty)
   const imp = useImports()
@@ -76,23 +75,17 @@ function EditTable({ def }: { def: typeof SMALL_CATALOGS[number] }) {
   }))
   const data = editId === '__new' ? [{ id: '__new' }, ...rows] : rows
   return (
-    <>
-      <HotkeyBar actions={[
-        { k: 'F1', disabled: true, hint: 'Danh mục xem ngay trên bảng' },
+    <div className="panel inner">
+      <HotkeyBar list actions={[
         { k: 'F2', run: !editId && canEditRows && selected && (() => startEdit(selected)), hint: canEditRows ? 'Sửa dòng đang chọn' : 'Cần quyền Sửa ở Danh mục' },
         { k: 'F3', run: !!editId && save, primary: !!editId, hint: 'Ghi dòng đang sửa' },
         { k: 'F4', run: !editId && canEditRows && (() => startEdit(null)), primary: !editId },
-        { k: 'F5', run: () => setShowFilter((x) => !x) },
         { k: 'F8', run: !editId && canDel && (bulk.keys.length > 0 || !!selected) && (() => bulk.ask(bulk.keys.length ? undefined : [selected])), danger: true,
           label: bulk.keys.length ? `Xóa (${bulk.keys.length})` : undefined, hint: 'Tích chọn mục chưa phát sinh (hoặc chọn một dòng) rồi bấm F8' },
       ]} extra={editId && <EscHint editing />} />
-      {showFilter ? <div className="filters">
-        <Input.Search autoFocus placeholder="Tìm mã / tên" allowClear value={text} onChange={(e) => setText(e.target.value)} style={{ width: 220 }} />
-      </div> : <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
-        {all.length} mục{kw ? ` · tìm "${text.trim()}": ${rows.length} mục` : ''} · bấm F5 để lọc
-      </Typography.Text>}
+      <FilterBar open={false} search={{ value: text, onChange: setText, placeholder: 'Tìm mã, tên' }} note={<>{rows.length} mục</>} />
       {canEditRows && def.table === 'crews' && <span style={{ marginRight: 8 }}><ImportButton def={imp.crews} /></span>}
-      {!canEditRows && <span style={{ marginLeft: 8, color: '#888' }}>Cần quyền Sửa ở Danh mục để thêm, sửa.</span>}
+      {!canEditRows && <span style={{ marginLeft: 8, color: '#5a645d' }}>Cần quyền Sửa ở Danh mục để thêm, sửa.</span>}
       <div onKeyDownCapture={enterToNext(() => editId && save())}>
       <Table rowKey="id" size="small" dataSource={data} columns={cols} pagination={{ pageSize: 50 }}
         rowClassName={(r: any) => (r.id === editId ? 'cat-edit-row' : '')}
@@ -101,6 +94,6 @@ function EditTable({ def }: { def: typeof SMALL_CATALOGS[number] }) {
         rowSelection={bulk.rowSelection && { ...bulk.rowSelection, getCheckboxProps: (r: any) => ({ disabled: r.id === '__new' }) }} />
       </div>
       <RowKeyHint />
-    </>
+    </div>
   )
 }

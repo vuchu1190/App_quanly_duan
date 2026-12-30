@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { App as AntApp, AutoComplete, Button, DatePicker, Input, Select, Typography } from 'antd'
-import { PlusOutlined } from '@ant-design/icons'
+import { App as AntApp, AutoComplete, DatePicker, Input, Select } from 'antd'
 import dayjs from 'dayjs'
 import { outsideYear, useApp, useLookups, useYearRange } from '../../context'
-import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable } from '../../components'
+import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable, FilterBar } from '../../components'
 import { BulkEditModal, BulkSubmit, useBulkDelete } from '../../importui'
-import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../../hotkeys'
+import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys, useShowFilter } from '../../hotkeys'
 import { ASSET_TYPES, STATUS } from '../../lib/constants'
 import { fmtDate, fmtDateTime, toISO } from '../../lib/format'
 import { sb, fetchAll } from '../../lib/supabase'
@@ -26,7 +25,7 @@ export default function AssetVoucherList() {
   const [range, setRange, outYear] = useYearRange(() => [dayjs().subtract(3, 'month').startOf('month'), dayjs().endOf('month')])
   const [tick, setTick] = useState(0)
   const [sel, setSel] = useState<any>(null)
-  const [showFilter, setShowFilter] = useState(false)
+  const [showFilter, setShowFilter] = useShowFilter()
   const [editRows, setEditRows] = useState<any[] | null>(null)
 
   const load = useLoad(projectId && (() => fetchAll(() => {
@@ -56,27 +55,25 @@ export default function AssetVoucherList() {
   if (!projectId) return <NoProject />
   return (
     <div className="panel">
-      <PageHeader title="Phiếu bàn giao tài sản, CCDC" sub="Giao tài sản / CCDC cho người chịu trách nhiệm giữ. Phiếu loại cũ (nhận về, thu hồi, điều chuyển, báo hỏng) vẫn xem được" extra={<>
-        {perm('asset', 'edit') && <Button icon={<PlusOutlined />} type="primary" onClick={() => nav('/assets/vouchers/new?type=GIAO')}>Tạo phiếu bàn giao</Button>}
+      <PageHeader title="Phiếu bàn giao tài sản, CCDC" sub="Giao tài sản, CCDC cho người chịu trách nhiệm giữ" help="Phiếu loại cũ (nhận về, thu hồi, điều chuyển, báo hỏng) vẫn xem được." extra={<>
         {perm('asset', 'edit') && <BulkSubmit rows={data} rpcName="asset_action" onDone={() => setTick((x) => x + 1)} />}
         <ExcelButton name="phieu-ccdc" rows={data} cols={[{ title: 'Số phiếu', key: 'no' }, { title: 'Ngày giờ', value: (r) => (r.handed_at ? fmtDateTime(r.handed_at) : fmtDate(r.date)) }, { title: 'Loại', value: (r) => ASSET_TYPES[r.type].label },
           { title: 'Người nhận / nơi', key: 'ref' }, { title: 'Diễn giải', key: 'description' }, { title: 'Số thẻ', key: 'n' }, { title: 'Trạng thái', value: (r) => STATUS[r.status].text }, { title: 'Người lập', value: (r) => userName(r.created_by) }]} />
       </>} />
-      <HotkeyBar actions={[
+      <HotkeyBar list actions={[
         { k: 'F1', run: sel && (() => open(sel)) },
         ticked.length ? { k: 'F2', run: perm('asset', 'edit') && openBulkEdit, label: `Sửa (${ticked.length})`, hint: 'Sửa hàng loạt các phiếu đã tích: Người nhận, Ngày giờ bàn giao, Diễn giải' }
           : { k: 'F2', run: sel && (() => nav(editUrl('/assets/vouchers/' + sel.id))), hint: 'Mở thẳng phiếu đang chọn ở chế độ Sửa (tích nhiều phiếu: sửa hàng loạt)' },
-        { k: 'F3', disabled: true, hint: 'Dùng trong form phiếu' },
-        { k: 'F4', run: perm('asset', 'edit') && (() => nav(`/assets/vouchers/new?type=GIAO&st=${sel?.status === 'draft' ? 'draft' : 'post'}`)), primary: true, hint: 'Phiếu bàn giao mới' },
-        { k: 'F5', run: () => setShowFilter((x) => !x) },
+        { k: 'F4', run: perm('asset', 'edit') && (() => nav(`/assets/vouchers/new?type=GIAO`)), primary: true, label: 'Tạo phiếu bàn giao' },
+        { k: 'F5', run: () => setShowFilter((x) => !x), label: showFilter ? 'Ẩn lọc' : 'Lọc' },
         { k: 'F8', run: (bulk.keys.length || sel) && (() => bulk.ask(bulk.keys.length ? undefined : [sel])), danger: true, label: bulk.keys.length ? `Xóa (${bulk.keys.length})` : undefined, hint: 'Xóa các phiếu đã tích (chưa tích: phiếu đang chọn). Phiếu Đã ghi sổ cần quyền Xóa ở CCDC & Tài sản, thẻ trả về như trước phiếu' },
       ]} />
-      {showFilter ? <div className="filters">
-        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} disabledDate={outYear} allowClear={false} />
-        <Select allowClear placeholder="Loại phiếu" style={{ width: 170 }} value={type} onChange={setType} options={Object.entries(ASSET_TYPES).map(([value, t]) => ({ value, label: t.label }))} />
-        <Select allowClear placeholder="Trạng thái" style={{ width: 140 }} value={status} onChange={setStatus} options={Object.entries(STATUS).map(([value, s]) => ({ value, label: s.text }))} />
-      </div> : <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>Kỳ {range?.[0] ? `${fmtDate(range[0])} – ${fmtDate(range[1])}` : 'tất cả'} · bấm F5 để lọc</Typography.Text>}
-      <DataTable id="asset-vouchers-1" load={load} rowKey="id" size="small" dataSource={data} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
+      <FilterBar open={showFilter} note={<>Kỳ {range?.[0] ? `${fmtDate(range[0])} – ${fmtDate(range[1])}` : 'tất cả'}</>}>
+        <Select allowClear placeholder="Mọi loại phiếu" style={{ width: 180 }} value={type} onChange={setType} options={Object.entries(ASSET_TYPES).map(([value, t]) => ({ value, label: t.label }))} />
+        <Select allowClear placeholder="Mọi trạng thái" style={{ width: 170 }} value={status} onChange={setStatus} options={Object.entries(STATUS).map(([value, s]) => ({ value, label: s.text }))} />
+        <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={setRange} disabledDate={outYear} allowClear={false} style={{ width: 260 }} />
+      </FilterBar>
+      <DataTable id="asset-vouchers-1" card={(r) => ({ title: r.no || 'Chưa có số', right: `${r.n} thẻ`, line: r.ref, foot: `${fmtDate(r.date)}, ${ASSET_TYPES[r.type].label}`, tag: <StatusTag status={r.status} /> })} load={load} rowKey="id" size="small" dataSource={data} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
         onRow={(r) => ({ onClick: () => setSel(r), onDoubleClick: () => open(r), style: { cursor: 'pointer', background: r.id === sel?.id ? ROW_SELECTED_BG : undefined } })}
         columns={[
           { title: 'Số phiếu', dataIndex: 'no', render: (v, r) => <a onClick={() => nav('/assets/vouchers/' + r.id)}>{v}</a> },

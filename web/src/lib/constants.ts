@@ -1,7 +1,8 @@
+// Màu nhãn (v4.0): green xong · blue đang làm · gold / orange chú ý · red trễ, hỏng, mất · default nháp, đã đóng
 export const STATUS: Record<string, { text: string; color: string }> = {
   draft: { text: 'Nháp', color: 'default' },
   pending: { text: 'Chờ duyệt', color: 'orange' },
-  posted: { text: 'Đã ghi sổ', color: 'blue' },
+  posted: { text: 'Đã ghi sổ', color: 'green' },
   cancelled: { text: 'Đã hủy', color: 'default' },
 }
 
@@ -26,9 +27,9 @@ export const cashSigned = (r: { type: string; amount: any }) => (CASH_TYPES[r.ty
 
 export const PO_STATUS: Record<string, { text: string; color: string }> = {
   draft: { text: 'Nháp', color: 'default' },
-  sent: { text: 'Đã gửi Tổng kho', color: 'cyan' },
-  supplying: { text: 'Đang cấp', color: 'orange' },
-  done: { text: 'Đã cấp đủ', color: 'blue' },
+  sent: { text: 'Đã gửi Tổng kho', color: 'blue' },
+  supplying: { text: 'Đang cấp', color: 'blue' },
+  done: { text: 'Đã cấp đủ', color: 'green' },
   closed: { text: 'Đóng', color: 'default' },
 }
 export const PO_TYPES: Record<string, string> = { GOC: 'Gốc', BO_SUNG: 'Bổ sung', PHAT_SINH: 'Phát sinh' }
@@ -53,8 +54,8 @@ export const ASSET_STATUS: Record<string, { text: string; color: string }> = {
   TRONG_KHO: { text: 'Trong kho', color: 'default' },
   DANG_DUNG: { text: 'Đang dùng', color: 'green' },
   SUA_CHUA: { text: 'Đang sửa chữa', color: 'gold' },
-  HONG: { text: 'Hỏng chờ xử lý', color: 'volcano' },
-  MAT: { text: 'Mất', color: 'magenta' },
+  HONG: { text: 'Hỏng chờ xử lý', color: 'red' },
+  MAT: { text: 'Mất', color: 'red' },
   THANH_LY: { text: 'Thanh lý', color: 'default' },
   TREN_DUONG: { text: 'Trên đường', color: 'gold' },
   DA_DIEU_CHUYEN: { text: 'Đã điều chuyển', color: 'default' },

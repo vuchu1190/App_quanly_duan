@@ -126,7 +126,7 @@ export default function PrintPage() {
     <div style={{ background: '#fff', minHeight: '100vh' }}>
       <style>{css}</style>
       <div className="no-print" style={{ padding: 8, textAlign: 'center', background: '#fafafa', borderBottom: '1px solid #eee' }}>
-        <Button type="primary" onClick={() => window.print()}>In / Lưu PDF</Button> <span style={{ color: '#888', marginLeft: 8 }}>Mẫu theo TT99, kế toán xác nhận trước khi dùng chính thức</span>
+        <Button type="primary" onClick={() => window.print()}>In / Lưu PDF</Button> <span style={{ color: '#5a645d', marginLeft: 8 }}>Mẫu theo TT99, kế toán xác nhận trước khi dùng chính thức</span>
       </div>
       <div className="sheet">{body}</div>
     </div>

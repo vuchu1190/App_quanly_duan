@@ -5,15 +5,8 @@ import { useLoad } from './load'
 import { isM2 } from './tree'
 import { lineSupply, supplyPct } from './po'
 
-// Màu tiến độ: xanh = 100%, vàng = 1 đến 99%, đỏ = 0%, xám = chưa có số liệu.
-// Ba màu này chỉ dùng cho trạng thái tiến độ.
-const PCOLOR = { done: '#52c41a', doing: '#faad14', none: '#ff4d4f', na: '#bfbfbf' }
-export function pctColor(p: number | null | undefined) {
-  if (p === null || p === undefined || isNaN(p)) return PCOLOR.na
-  if (p >= 100) return PCOLOR.done
-  if (p > 0) return PCOLOR.doing
-  return PCOLOR.none
-}
+// Màu số %: vượt 100% màu cam, còn lại màu chữ thường (thanh % vẽ bằng PctBar)
+export const pctColor = (p: number | null | undefined) => (p && p > 100 ? '#7a4300' : undefined)
 
 export type ZoneProg = {
   build: number | null          // % thi công của cả nhánh (gồm mọi vị trí con)

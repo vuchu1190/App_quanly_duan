@@ -4,14 +4,14 @@
 //  Form: Enter sang ô tiếp theo và bôi chọn sẵn nội dung để gõ đè
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
-import { App as AntApp, Button, Radio, Tooltip } from 'antd'
+import { App as AntApp, Button, Tooltip } from 'antd'
 import { LEAVE, passLeave, useLeaveGuard } from './lib/leave'
 
 export type HotKey = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F8' | 'F10'
 const LABEL: Record<HotKey, string> = { F1: 'Xem', F2: 'Sửa', F3: 'Ghi', F4: 'Tạo mới', F5: 'Lọc', F8: 'Xóa', F10: 'Khóa / mở sổ' }
 
 // Màu dòng đang chọn trong bảng (một nơi, mọi bảng dùng chung)
-export const ROW_SELECTED_BG = '#dcefe1'
+export const ROW_SELECTED_BG = '#e6f0e8'
 
 // Đang có hộp thoại / ngăn kéo mở → phím tắt của trang không chạy (để hộp thoại tự xử lý Enter / Esc)
 const overlayOpen = () => !!document.querySelector('.ant-modal-wrap:not([style*="display: none"]), .ant-drawer-open, .ant-picker-dropdown:not(.ant-picker-dropdown-hidden)')
@@ -39,7 +39,7 @@ function useHotkeys(map: Partial<Record<HotKey, (() => void) | null | undefined 
   }, [])
 }
 
-export type KeyAction = { k: HotKey; run?: (() => void) | null | false; label?: ReactNode; disabled?: boolean; hint?: string; primary?: boolean; danger?: boolean; loading?: boolean }
+export type KeyAction = { k: HotKey; run?: (() => void) | null | false; label?: ReactNode; disabled?: boolean; hint?: string; primary?: boolean; danger?: boolean; loading?: boolean; show?: boolean; desk?: boolean }
 
 /**
  * v3.4 Chống bấm trùng: đang chạy thì các lần bấm sau bị bỏ qua (F3 hai lần liền chỉ ra 1 phiếu).
@@ -54,26 +54,41 @@ export function useSingleFlight() {
   }
 }
 
-/** Thanh nút có ghi phím tắt, đồng thời gắn luôn phím. Nút nào không dùng thì disabled (vẫn hiện để người dùng nhớ phím). */
-export function HotkeyBar({ actions, extra }: { actions: (KeyAction | false | null | undefined)[]; extra?: ReactNode }) {
+/** Bấm Esc bằng nút (Thoát, mũi tên quay lại): cùng một đường xử lý với phím Esc */
+export const pressEsc = () => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }))
+
+/**
+ * Nút thao tác của màn hình, đồng thời gắn phím F (v4.0). Nút chưa dùng được thì ẩn (show: vẫn hiện mờ; desk: chỉ máy tính); nút chính (primary) luôn ngoài cùng bên phải.
+ *  list: màn danh sách → Xem F1, Sửa F2, Xóa F8 của dòng đang chọn nằm ở thanh cố định dưới đáy.
+ *  save: form đang sửa → trên điện thoại các nút nằm ở đáy màn hình. sum: dòng tổng phía trên nút (điện thoại).
+ */
+export function HotkeyBar({ actions, extra, list: isList, save, sum, buttons }: { actions: (KeyAction | false | null | undefined)[]; extra?: ReactNode; list?: boolean; save?: boolean; sum?: ReactNode; buttons?: ReactNode }) {
   const once = useSingleFlight()
   // F3 Ghi: khóa trong lúc đang ghi (phím và nút dùng chung một khóa)
-  const list = (actions.filter(Boolean) as KeyAction[]).map((a) => (a.k === 'F3' && a.run ? { ...a, run: () => { const fn = a.run as () => any; if (!a.loading) once(fn) } } : a))
-  useHotkeys(Object.fromEntries(list.map((a) => [a.k, !a.disabled && a.run ? a.run : null])))
-  return (
-    <div className="hotkey-bar no-print">
-      {list.map((a) => {
-        const b = (
-          <Button key={a.k} type={a.primary ? 'primary' : 'default'} danger={a.danger} disabled={a.disabled || !a.run} loading={a.loading} onClick={() => a.run && a.run()}>
-            {a.label ?? LABEL[a.k]} <span className="kbd">{a.k}</span>
-          </Button>
-        )
-        return a.hint ? <Tooltip key={a.k} title={a.hint}>{b}</Tooltip> : b
-      })}
-      {extra}
-    </div>
-  )
+  const all = (actions.filter(Boolean) as KeyAction[]).map((a) => (a.k === 'F3' && a.run ? { ...a, run: () => { const fn = a.run as () => any; if (!a.loading) once(fn) } } : a))
+  useHotkeys(Object.fromEntries(all.map((a) => [a.k, !a.disabled && a.run ? a.run : null])))
+  const shown = all.filter((a) => a.show || a.loading || (!a.disabled && a.run))
+  const isRow = (a: KeyAction) => !!isList && ['F1', 'F2', 'F8'].includes(a.k)
+  const draw = (a: KeyAction) => {
+    const b = (
+      <Button key={a.k} className={a.desk ? 'd-only' : undefined} type={a.primary ? 'primary' : a.k === 'F5' || a.danger ? 'text' : 'default'} danger={a.danger} disabled={a.disabled || !a.run} loading={a.loading} onClick={() => a.run && a.run()}>
+        {a.label ?? LABEL[a.k]} <span className="kbd">{a.k}</span>
+      </Button>
+    )
+    return a.hint ? <Tooltip key={a.k} title={a.hint} mouseEnterDelay={0.6}>{b}</Tooltip> : b
+  }
+  const main = shown.filter((a) => !isRow(a)), row = shown.filter(isRow)
+  return <>
+    {(main.length > 0 || extra || buttons) && <div className={'hotkey-bar no-print' + (save ? ' save-bar' : '')}>
+      {sum && <div className="save-sum m-only">{sum}</div>}
+      {extra}{main.filter((a) => !a.primary).map(draw)}{buttons}{main.filter((a) => a.primary).map(draw)}
+    </div>}
+    {row.length > 0 && <div className="row-bar no-print"><span className="sub d-only">Dòng đang chọn</span>{row.map(draw)}</div>}
+  </>
 }
+
+/** Bộ lọc mở sẵn trên máy tính, đóng sẵn trên điện thoại (F5 / nút Lọc để đổi) */
+export const useShowFilter = () => useState(() => window.innerWidth >= 992)
 
 /** ↑ ↓ chọn dòng, Space tích chọn, Enter mở – cho mọi bảng danh sách. */
 export function useRowKeys<T extends { id: any }>(rows: T[], selectedId: any, opts: { select: (r: T) => void; open?: (r: T) => void; toggle?: (r: T) => void }) {
@@ -198,50 +213,35 @@ export const focusFirst = (sel = '.voucher-form') => setTimeout(() => {
 }, 80)
 
 /**
- * Thanh phím của form phiếu (kho, CCDC, quỹ – dùng chung):
+ * Nút của form phiếu (kho, CCDC, quỹ – dùng chung):
  * Xem: F2 sang Sửa (kể cả phiếu đã ghi sổ) · F4 phiếu mới · F8 xóa · Esc về danh sách.
- * Sửa: F3 Ghi theo nút chọn Ghi sổ / Nháp rồi về Xem · Esc thoát (hỏi nếu có thay đổi).
+ * Sửa (v4.0): hai nút Lưu nháp và Ghi sổ (F3), ghi xong về Xem · Esc thoát (hỏi nếu có thay đổi).
  */
-export function VoucherFormKeys({ editing, canEdit, editHint, onEdit, postMode, setPostMode, postLabel = 'Ghi sổ', onSave, busy, onNew, onDelete, deleteHint, extraActions }: {
+export function VoucherFormKeys({ editing, canEdit, editHint, onEdit, posted, onSave, busy, onNew, onDelete, deleteHint, sum }: {
   editing: boolean; canEdit: boolean; editHint?: string; onEdit: () => void
-  postMode: boolean; setPostMode: (v: boolean) => void; postLabel?: string; onSave: () => void; busy?: boolean
-  onNew?: (() => void) | false; onDelete?: (() => void) | false; deleteHint?: string; extraActions?: KeyAction[]
+  posted?: boolean; onSave: (post: boolean) => any; busy?: boolean      // posted: phiếu đang ở trạng thái Đã ghi sổ
+  onNew?: (() => void) | false; onDelete?: (() => void) | false; deleteHint?: string; sum?: ReactNode
 }) {
+  const once = useSingleFlight()
   return (
-    <HotkeyBar actions={[
-      { k: 'F1', disabled: true, hint: editing ? 'Đang sửa' : 'Đang xem phiếu này' },
-      { k: 'F2', run: !editing && canEdit && onEdit, hint: editing ? 'Đang sửa' : canEdit ? 'Sửa phiếu này' : editHint },
-      { k: 'F3', run: editing && onSave, primary: editing, loading: busy, label: 'Ghi', hint: editing ? `Ghi lại phiếu (${postMode ? postLabel : 'Nháp'}) rồi về chế độ Xem` : 'Bấm F2 để sửa trước' },
-      { k: 'F4', run: !editing && onNew },
-      { k: 'F5', disabled: true, hint: 'Dùng ở danh sách phiếu' },
+    <HotkeyBar save={editing} sum={sum} actions={[
+      { k: 'F2', run: !editing && canEdit && onEdit, hint: 'Sửa phiếu này' },
+      { k: 'F3', run: editing && (() => once(() => onSave(true))), primary: true, loading: editing && busy, label: 'Ghi sổ' },
+      { k: 'F4', run: !editing && onNew, hint: 'Phiếu mới cùng loại' },
       { k: 'F8', run: !editing && onDelete, danger: true, hint: deleteHint },
-      ...(extraActions || []),
-    ]} extra={<>
-      {editing && <span className="ghi-mode">
-        <Radio.Group optionType="button" buttonStyle="solid" value={postMode ? 'post' : 'draft'} onChange={(e) => setPostMode(e.target.value === 'post')}
-          options={[{ value: 'post', label: postLabel }, { value: 'draft', label: 'Nháp' }]} />
-        <span style={{ fontSize: 12, color: '#5b665e' }}>Nháp = chưa tính vào sổ, báo cáo</span>
-      </span>}
-      <EscHint editing={editing} />
-    </>} />
+    ]} extra={<>{!editing && !canEdit && editHint && <span className="key-note">{editHint}</span>}<EscHint editing={editing} /></>}
+      buttons={editing && <Button disabled={busy} onClick={() => once(() => onSave(false))} title="Nháp chưa tính vào sổ, báo cáo">{posted ? 'Chuyển về nháp' : 'Lưu nháp'}</Button>} />
   )
 }
-/** Nhắc phím Esc cạnh thanh nút */
-export const EscHint = ({ editing }: { editing: boolean }) =>
-  <span style={{ fontSize: 12, color: '#5b665e' }}><span className="kbd">Esc</span> {editing ? 'thoát (hỏi nếu chưa ghi)' : 'về danh sách'}</span>
+/** Nút Thoát (đang sửa) / Đóng (đang xem) – phím Esc, về danh sách. Điện thoại dùng mũi tên quay lại ở tên màn hình. */
+export const EscHint = ({ editing }: { editing: boolean }) => <Button className="d-only" type="text" onClick={pressEsc}>{editing ? 'Thoát' : 'Đóng'} <span className="kbd">Esc</span></Button>
 
-/**
- * Thanh phím của màn chỉ xem (báo cáo, nhật ký) – v3.0, cùng bố cục F1…F8 với màn nhập liệu.
- * F1 xem chi tiết dòng đang chọn (nếu có) · F5 hiện / ẩn bộ lọc · F2 F3 F4 F8 không dùng (báo cáo không sửa được).
- */
+/** Nút của màn chỉ xem (báo cáo, nhật ký): F1 xem chi tiết dòng đang chọn (nếu có) · F5 hiện / ẩn bộ lọc. */
 export function ReportKeys({ onView, viewHint, showFilter, setShowFilter, extra }: {
   onView?: (() => void) | null | false; viewHint?: string; showFilter: boolean; setShowFilter: (v: boolean) => void; extra?: ReactNode
 }) {
-  const ro = 'Báo cáo chỉ xem – sửa ở phiếu gốc'
-  return <HotkeyBar actions={[
-    { k: 'F1', run: onView, hint: viewHint ?? 'Chọn một dòng để xem chi tiết' },
-    { k: 'F2', disabled: true, hint: ro }, { k: 'F3', disabled: true, hint: ro }, { k: 'F4', disabled: true, hint: ro },
+  return <HotkeyBar list actions={[
+    { k: 'F1', run: onView, hint: viewHint },
     { k: 'F5', run: () => setShowFilter(!showFilter), label: showFilter ? 'Ẩn lọc' : 'Lọc' },
-    { k: 'F8', disabled: true, hint: ro },
   ]} extra={extra} />
 }

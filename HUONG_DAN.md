@@ -120,7 +120,7 @@ Không còn vai trò theo chức vụ. Quản trị vào **Hệ thống → Ngư
 
 ## 4d. Phím tắt (từ v2.3; chế độ Xem / Sửa và Esc từ v2.6)
 
-Dùng ở mọi menu có bảng hoặc form: Danh mục, Dự án – vị trí, PO, Phiếu kho, Tài sản & CCDC, Quỹ, Tiến độ, Báo cáo, Hệ thống (Người dùng, Năm tài chính, Số dư đầu kỳ, Đánh số phiếu, Khóa sổ, Nhật ký). Ở báo cáo và Nhật ký: F1 xem chi tiết (Tồn kho: mở thẻ kho), F5 hiện / ẩn bộ lọc; F2 F3 F4 F8 mờ (báo cáo chỉ xem). Ở Cập nhật tiến độ: F3 Gửi, F4 xóa trắng ô nhập, F2 sửa / F8 xóa lần cập nhật đang chọn. Ở Người dùng: F2 Phân quyền, F4 Tạo tài khoản. Thanh nút phía trên mỗi màn hình ghi sẵn phím.
+Dùng ở mọi menu có bảng hoặc form: Danh mục, Dự án – vị trí, PO, Phiếu kho, Tài sản & CCDC, Quỹ, Tiến độ, Báo cáo, Hệ thống (Người dùng, Năm tài chính, Số dư đầu kỳ, Đánh số phiếu, Khóa sổ, Nhật ký). Ở báo cáo và Nhật ký: F1 xem chi tiết (Tồn kho: mở thẻ kho), F5 hiện / ẩn bộ lọc. Ở Cập nhật tiến độ: F3 Gửi, F4 xóa trắng ô nhập, F2 sửa / F8 xóa lần cập nhật đang chọn. Ở Người dùng: F2 Phân quyền, F4 Tạo tài khoản. Nút ghi sẵn phím (từ v4.0): chỉ hiện nút đang dùng được; nút chính màu xanh ở góc trên bên phải; Xem F1, Sửa F2, Xóa F8 của dòng đang chọn nằm ở thanh dưới đáy màn hình.
 
 Mỗi phiếu / thẻ / PO / mục danh mục có 2 chế độ: **Xem** (ô nhập khóa) và **Sửa**. Mở phiếu có sẵn là ở chế độ Xem; phiếu / thẻ mới (F4) mở thẳng ở chế độ Sửa. Danh mục vật tư: F2 / F3 / Esc trong hộp xem – sửa. Dự án – vị trí – hạng mục: chọn trên cây → F2 sửa ở khung phải → F3; Esc đóng khung. Danh mục khác (ĐVT, tổ đội, lý do hủy, danh mục chi phí, kho): chọn dòng → F2 (hoặc nháy đúp / Enter) → sửa ngay trên dòng → F3; Esc thoát sửa.
 
@@ -128,8 +128,8 @@ Mỗi phiếu / thẻ / PO / mục danh mục có 2 chế độ: **Xem** (ô nh�
 |---|---|---|
 | F1 | Xem phiếu đang chọn | — |
 | F2 | Mở phiếu đang chọn để sửa (Quỹ tiền mặt, Phiếu bàn giao: đã tích nhiều phiếu → Sửa hàng loạt) | Chế độ Xem → Sửa (kể cả phiếu đã ghi sổ), con trỏ vào ô đầu |
-| F3 | — | Ghi: theo nút chọn **Ghi sổ** (mặc định với phiếu mới và phiếu đang ghi sổ) hoặc **Nháp**, rồi về chế độ Xem |
-| F4 | Tạo mới (đang chọn phiếu Nháp → phiếu mới là Nháp, còn lại → Ghi sổ) | Tạo phiếu mới, kế thừa trạng thái của phiếu đang xem |
+| F3 | — | **Ghi sổ**, rồi về chế độ Xem. Muốn để nháp thì bấm nút **Lưu nháp** (phiếu đã ghi sổ: nút **Chuyển về nháp**) (từ v4.0) |
+| F4 | Tạo mới (Quỹ: cùng loại thu / chi với phiếu đang chọn, mặc định phiếu chi) | Tạo phiếu mới cùng loại |
 | F5 | Hiện / ẩn bộ lọc | — |
 | F8 | Xóa các phiếu đã tích (chưa tích thì phiếu đang chọn) | Xóa phiếu đang xem |
 | F10 | Khóa / mở sổ tháng đang chọn (màn Khóa sổ) | — |
@@ -140,7 +140,11 @@ Mỗi phiếu / thẻ / PO / mục danh mục có 2 chế độ: **Xem** (ô nh�
 
 **Tìm kiếm (từ v3.6)**: mọi ô tìm, ô chọn đều gõ được không dấu, không cần đúng thứ tự. Ví dụ gõ `da volakas` hay `volakas da` đều ra "Đá Volakas".
 
-Trên laptop có phím Fn: bấm Fn + F1… nếu máy không nhận. Trên điện thoại không có phím F, vẫn bấm nút như thường.
+Trên laptop có phím Fn: bấm Fn + F1… nếu máy không nhận. 
+
+**Trên điện thoại (từ v4.0)**: danh sách phiếu hiện dạng thẻ, chạm để mở; khi nhập phiếu, nút Lưu nháp và Ghi sổ nằm ở đáy màn hình; mũi tên cạnh tên phiếu = Esc; các ô ít dùng (người giao, nhận, diễn giải, ảnh) bấm "Thêm…" mới hiện. Nhập và Xuất Excel chỉ có trên máy tính.
+
+**Danh sách PO (từ v4.0)**: số PO viết gọn (`0014`, rê chuột xem số đầy đủ; bản in và Excel vẫn đầy đủ); nhãn nói thẳng "Trễ 2 ngày", "Cấp vượt PO"; Loại, Số dòng, Người lập xem khi mở PO.
 
 ## 4d2. Nhập liệu nhanh (từ v3.5)
 
@@ -236,3 +240,4 @@ Bản v2.0–v2.2 có lịch sử git riêng (trước khi đưa code lên GitHu
 | v3.5.1 | 30/12/2026 | Sau khi test v3.5 trên web thật: **cảnh báo phiếu thu chi trùng**; ô chọn hạng mục mở nhanh với dự án vài nghìn hạng mục; tạo danh mục trong phiếu không nạp lại toàn bộ danh mục. Chỉ sửa web, không có migration mới |
 | v3.6 | 30/12/2026 | **Chắc và nhẹ hơn.** Đổi dự án nhanh không còn lẫn số liệu dự án khác; **PO ghi trọn gói** (không ra PO thiếu dòng, không ra 2 PO khi mạng yếu); hỏi trước khi rời phiếu đang sửa bằng menu, Back, đổi dự án; mất mạng báo rõ + nút Thử lại; **tìm không dấu** ở mọi ô; gõ thẳng địa chỉ không có quyền thì báo rõ; mở app tải ít hơn, không nạp lại mỗi lần đổi tab; ngày ở Tiến độ cấp hàng đúng cả trước 7 giờ sáng. **Phải chạy migration 021 trước khi đưa web lên** |
 | v3.6.1 | 31/12/2026 | Dọn code thừa của bước duyệt cũ (đã bỏ từ v2.3): bỏ ô **Hạn mức phiếu chi** ở Dự án (không còn tác dụng; cột `cash_limit` vẫn giữ trong cơ sở dữ liệu) và các câu "cần Chỉ huy trưởng duyệt". Chỉ sửa web, không có migration mới |
+| v4.0 | 31/12/2026 | **Giao diện mới**: một bộ màu (xanh Thiên Sơn là chính; đỏ chỉ khi trễ, xóa, lỗi; cam khi vượt), một kiểu chữ IBM Plex Sans, khoảng trắng rộng hơn; menu chia 3 nhóm; Tổng quan có 2 số chính và "Việc cần xử lý"; ẩn nút không dùng được; hai nút Lưu nháp / Ghi sổ; danh sách dạng thẻ và nút Ghi ở đáy trên điện thoại. Cách tính, dữ liệu, mẫu in không đổi. Chỉ sửa web, không có migration mới |

@@ -1,20 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { App as AntApp, Button, Form, Grid, Image, Input, InputNumber, Modal, Select, Space, Table, Tag, TreeSelect, Typography, Upload } from 'antd'
+import { App as AntApp, Button, Form, Grid, Image, Input, InputNumber, Modal, Popover, Select, Space, Table, Tag, TreeSelect, Typography, Upload } from 'antd'
 import type { InputNumberProps, TableColumnType, TableProps } from 'antd'
-import { ClockCircleOutlined, CopyOutlined, PlusOutlined, FileExcelOutlined, PrinterOutlined, UploadOutlined } from '@ant-design/icons'
+import { Link } from 'react-router-dom'
+import { ArrowLeftOutlined, ClockCircleOutlined, CopyOutlined, SearchOutlined, PlusOutlined, FileExcelOutlined, PrinterOutlined, UploadOutlined } from '@ant-design/icons'
 import { useApp, useLookups } from './context'
 import { sb, q, rpc, viError } from './lib/supabase'
 import type { Load } from './lib/load'
 import { STATUS, ITEM_KINDS, ITEM_CATS } from './lib/constants'
-import { fmtDateTime, fmtMoney, fmtQty, parseNum } from './lib/format'
+import { fmtDateTime, fmtMoney, fmtPct, fmtQty, parseNum } from './lib/format'
 import { stockPostWarnings } from './lib/stock'
 import { exportExcel } from './lib/excel'
 import type { XCol } from './lib/excel'
 import { signedUrls, uploadFile } from './lib/files'
 import { norm, optFilter } from './lib/text'
 import { cmp, levelName } from './lib/tree'
-import { useConfirmLeave, useSingleFlight } from './hotkeys'
+import { pressEsc, useConfirmLeave, useSingleFlight } from './hotkeys'
 import { useRecent } from './lib/recent'
 import { CatalogSelect, PopupFoot, QuickWiModal } from './quickadd'
 
@@ -47,7 +48,7 @@ export type LineCol = { title: ReactNode; key?: string; dataIndex?: string; rend
 export function LinesTable({ rows, cols, summary, note, mFoot }: { rows: any[]; cols: LineCol[]; summary?: () => ReactNode; note?: ReactNode; mFoot?: ReactNode }) {
   const mobile = !Grid.useBreakpoint().lg
   if (!mobile) return <><Table className="lines-table" rowKey="key" size="small" dataSource={rows} pagination={false} scroll={{ x: true }} summary={summary as any}
-    columns={cols.map(({ mOrder: _o, mHalf: _h, mHide: _x, mTitle: _t, ...c }) => c) as any} />{note}</>
+    columns={cols.map(({ mOrder: _o, mHalf: _h, mHide: _x, mTitle: _t, ...c }) => ({ ...c, onCell: () => ({ style: { minWidth: c.width } }) })) as any} />{note}</>
   const cell = (c: LineCol, r: any, i: number) => (c.render ? c.render(c.dataIndex ? r[c.dataIndex] : undefined, r, i) : c.dataIndex ? r[c.dataIndex] : null)
   const body = cols.filter((c) => c.title !== '#' && c.key !== 'del' && !c.mHide).sort((a, b) => (a.mOrder ?? 50) - (b.mOrder ?? 50))
   const del = cols.find((c) => c.key === 'del')
@@ -71,32 +72,55 @@ export function LinesTable({ rows, cols, summary, note, mFoot }: { rows: any[]; 
     </div>
   )
 }
-/** Nút dưới các thẻ dòng trên điện thoại: Thêm dòng + Ghi (khỏi phải cuộn lên đầu) */
-export function LinesFoot({ onAdd, onSave, busy, saveLabel }: { onAdd: () => void; onSave: () => void; busy?: boolean; saveLabel: string }) {
-  return <div className="line-foot"><Button icon={<PlusOutlined />} onClick={onAdd}>Thêm dòng</Button><Button type="primary" loading={busy} onClick={onSave}>{saveLabel}</Button></div>
-}
+/** Nút dưới các thẻ dòng trên điện thoại (nút Ghi nằm cố định ở đáy màn hình – VoucherFormKeys) */
+export const LinesFoot = ({ onAdd }: { onAdd: () => void }) => <div className="line-foot"><Button icon={<PlusOutlined />} onClick={onAdd}>Thêm dòng</Button></div>
 
-export function PageHeader({ title, sub, extra }: { title: ReactNode; sub?: ReactNode; extra?: ReactNode }) {
+/** Đầu màn hình (v4.0): tên + trạng thái, một dòng mô tả ngắn, nút phụ bên phải. Giải thích dài để vào help (bấm mới hiện).
+ *  back: form phiếu – điện thoại có mũi tên quay lại (như bấm Esc). */
+export function PageHeader({ title, sub, extra, tag, help, back }: { title: ReactNode; sub?: ReactNode; extra?: ReactNode; tag?: ReactNode; help?: ReactNode; back?: boolean }) {
   return (
     <div className="page-head">
       <div>
-        <Typography.Title level={4} style={{ margin: 0 }}>{title}</Typography.Title>
-        {sub && <Typography.Text type="secondary">{sub}</Typography.Text>}
+        <div className="page-title">{back && <Button className="m-only no-print" type="text" icon={<ArrowLeftOutlined />} onClick={pressEsc} aria-label="Quay lại" />}<h1>{title}</h1>{tag}</div>
+        {(sub || help) && <div className="page-sub">{sub}{help && <> <Popover trigger="click" placement="bottomLeft" content={<div style={{ maxWidth: 420 }}>{help}</div>}><Button type="link" size="small" style={{ paddingInline: 4 }}>Giải thích</Button></Popover></>}</div>}
       </div>
-      <Space wrap>{extra}</Space>
+      {extra && <div className="page-extra no-print">{extra}</div>}
     </div>
   )
+}
+
+/** Dãy số liệu (v4.0): nhãn nhỏ, số to, ghi chú. to: bấm mở màn chi tiết. */
+export function Stats({ items }: { items: ({ label: ReactNode; value: ReactNode; note?: ReactNode; to?: string; bad?: boolean } | false | null | undefined)[] }) {
+  return <div className="card stats">{items.map((x, i) => {
+    if (!x) return null
+    const body = <><div className="label">{x.label}</div><div className={x.bad ? 'value bad' : 'value'}>{x.value}</div>{x.note && <div className="note">{x.note}</div>}</>
+    return x.to ? <Link key={i} to={x.to}>{body}</Link> : <div key={i}>{body}</div>
+  })}</div>
+}
+
+/** Thanh tỷ lệ % – một kiểu cho mọi bảng. Vượt 100% thì màu cam. */
+export function PctBar({ v }: { v: number | null | undefined }) {
+  if (v === null || v === undefined) return <>—</>
+  return <div className={v > 100 ? 'pct over' : 'pct'}><i><u style={{ width: Math.min(100, v) + '%' }} /></i><span>{fmtPct(v)}</span></div>
+}
+
+/** Bộ lọc của danh sách (v4.0): ô tìm luôn có; F5 hiện / ẩn các ô lọc, ẩn thì ghi một dòng tóm tắt đang lọc gì. */
+export function FilterBar({ open, search, note, children }: { open: boolean; search?: { value: string; onChange: (v: string) => void; placeholder: string }; note?: ReactNode; children?: ReactNode }) {
+  return <div className="filters no-print">
+    {search && <Input allowClear prefix={<SearchOutlined style={{ color: '#5a645d' }} />} placeholder={search.placeholder} value={search.value} onChange={(e) => search.onChange(e.target.value)} style={{ width: 250 }} />}
+    {open ? children : <span className="filter-note">{note}</span>}
+  </div>
 }
 
 export function ExcelButton({ name, cols, rows }: { name: string; cols: XCol[]; rows: any[] }) {
   const { message } = AntApp.useApp()
   const [busy, setBusy] = useState(false)
   const run = async () => { setBusy(true); try { await exportExcel(name, cols, rows) } catch (e: any) { message.error(viError(e.message)) } finally { setBusy(false) } }
-  return <Button icon={<FileExcelOutlined />} loading={busy} onClick={run}>Xuất Excel</Button>
+  return <Button className="d-only" icon={<FileExcelOutlined />} loading={busy} onClick={run}>Xuất Excel</Button>
 }
 
 /** Đánh dấu mục vừa dùng trong danh sách chọn (v3.5) */
-export const RecentMark = () => <ClockCircleOutlined title="Vừa dùng gần đây" style={{ color: '#8a958d', marginInlineEnd: 6, fontSize: 12 }} />
+export const RecentMark = () => <ClockCircleOutlined title="Vừa dùng gần đây" style={{ color: '#5a645d', marginInlineEnd: 6, fontSize: 12 }} />
 /** Nút Nhân bản phiếu đang xem → phiếu mới giống hệt, ngày hôm nay (v3.5) */
 export const CopyButton = ({ onClick }: { onClick: () => void }) => <Button icon={<CopyOutlined />} onClick={onClick} title="Tạo phiếu mới giống phiếu này, ngày hôm nay">Nhân bản</Button>
 
@@ -184,7 +208,7 @@ export function ItemModal({ record, kinds, onClose, quick, readOnly, canEdit, na
   return (
     <Modal open keyboard={false} maskClosable={false} title={!editing ? 'Xem danh mục' : rec?.id ? 'Sửa danh mục' : quick ? 'Thêm nhanh' : 'Thêm danh mục'} onCancel={close} destroyOnHidden
       footer={<Space>
-        <span style={{ fontSize: 12, color: '#5b665e' }}><span className="kbd">Esc</span> đóng</span>
+        <span style={{ fontSize: 12, color: '#5a645d' }}><span className="kbd">Esc</span> đóng</span>
         {!editing && canEdit !== false && rec?.id && <Button onClick={edit}>Sửa <span className="kbd">F2</span></Button>}
         {editing && <Button type="primary" loading={saving} onClick={save}>Ghi <span className="kbd">F3</span></Button>}
       </Space>}>
@@ -194,7 +218,7 @@ export function ItemModal({ record, kinds, onClose, quick, readOnly, canEdit, na
         </Form.Item>
         <Form.Item name="code" label="Mã" rules={[{ required: true, message: 'Nhập mã' }]} extra="Ví dụ DA-GRA-20 cho đá granite dày 20 mm"><Input /></Form.Item>
         <Form.Item name="name" label="Tên" rules={[{ required: true, message: 'Nhập tên' }]}
-          extra={similar.length > 0 && <span style={{ color: '#d46b08' }}>Có mã gần giống: {similar.map((s) => s.code + ' ' + s.name).join('; ')}</span>}><Input /></Form.Item>
+          extra={similar.length > 0 && <span style={{ color: '#7a4300' }}>Có mã gần giống: {similar.map((s) => s.code + ' ' + s.name).join('; ')}</span>}><Input /></Form.Item>
         <Space style={{ display: 'flex' }} align="start">
           <Form.Item name="unit_id" label="Đơn vị tính" rules={[{ required: true }]} style={{ minWidth: 140 }}>
             <CatalogSelect kind="units" disabled={!editing} />
@@ -346,7 +370,7 @@ export function WiPicker({ value, onChange, disabled, style, placeholder = 'Gõ 
   }), [workItems, tree, value])
   return <><Select open={pop} onOpenChange={setPop} showSearch allowClear value={value} disabled={disabled} style={{ minWidth: 260, ...style }} placeholder={placeholder} options={recent.first(opts)} popupMatchSelectWidth={window.innerWidth < 992 || 460}
     filterOption={optFilter} notFoundContent={projectReady ? undefined : projectErr ? <a onClick={() => reload().catch(() => {})}>Chưa tải được hạng mục, bấm để tải lại</a> : 'Đang tải hạng mục…'}
-    optionRender={(o: any) => <div>{recent.isRecent(o.value) && <RecentMark />}<b>{o.data.name}</b><div style={{ fontSize: 12, color: '#595959', whiteSpace: 'normal' }}>{o.data.path}</div></div>}
+    optionRender={(o: any) => <div>{recent.isRecent(o.value) && <RecentMark />}<b>{o.data.name}</b><div style={{ fontSize: 12, color: '#5a645d', whiteSpace: 'normal' }}>{o.data.path}</div></div>}
     onSearch={(s) => { text.current = s }} popupRender={(menu) => <PopupFoot menu={menu} can={perm('zone', 'edit')} onAdd={() => { setPop(false); setAdd(text.current) }} label="Thêm hạng mục, vị trí" path="/catalog/projects" />}
     onChange={(v) => onChange?.(v, v ? wiById(v) : undefined)} />
     {add !== null && <QuickWiModal name={add} onClose={(w) => { setAdd(null); if (w) onChange?.(w.id, w) }} />}</>
@@ -407,7 +431,8 @@ function ResizableTitle({ onResize, width: _w, ...rest }: any) {
 const getPath = (r: any, di: any) => (Array.isArray(di) ? di.reduce((o, k) => o?.[k], r) : r?.[di])
 export type DCol = TableColumnType<any> & { sortValue?: (r: any) => any; noSort?: boolean }
 // load: kết quả của useLoad → đang tải / không tải được thì nói rõ, không hiện "Trống" (v3.6).
-export function DataTable({ id, columns, scroll, load, ...rest }: Omit<TableProps<any>, 'columns'> & { id: string; columns: (DCol | false | null | undefined | '')[]; load?: Load }) {
+export function DataTable({ id, columns, scroll, load, card, ...rest }: Omit<TableProps<any>, 'columns'> & { id: string; columns: (DCol | false | null | undefined | '')[]; load?: Load; card?: (r: any) => MCard }) {
+  const mobile = !Grid.useBreakpoint().lg
   const [widths, setWidths] = useState<Record<string, number>>(() => { try { return JSON.parse(localStorage.getItem('colw:' + id) || '{}') } catch { return {} } })
   const setW = (k: string, w: number) => setWidths((o) => { const n = { ...o, [k]: w }; try { localStorage.setItem('colw:' + id, JSON.stringify(n)) } catch { /* bỏ qua */ } return n })
   const cols = (columns.filter(Boolean) as any[]).map((c: any, i: number) => {
@@ -420,7 +445,20 @@ export function DataTable({ id, columns, scroll, load, ...rest }: Omit<TableProp
       sortDirections: ['ascend', 'descend', 'ascend'] as any,
       onHeaderCell: () => ({ width, onResize: (w: number) => setW(key, w) }) }
   })
-  return <Table {...(load && loadProps(load))} {...rest} columns={cols} components={{ header: { cell: ResizableTitle } }} tableLayout="fixed" scroll={{ x: 'max-content', ...scroll }} showSorterTooltip={false} />
+  if (card && mobile) return <CardList rows={(rest.dataSource ?? []) as any[]} card={card} load={load} open={(r) => (rest.onRow?.(r) as any)?.onDoubleClick?.()} />
+  return <Table {...(load && loadProps(load))} {...rest} pagination={rest.pagination && { hideOnSinglePage: true, showSizeChanger: false, ...rest.pagination }} columns={cols} components={{ header: { cell: ResizableTitle } }} tableLayout="fixed" scroll={{ x: 'max-content', ...scroll }} showSorterTooltip={false} />
+}
+
+// Danh sách trên điện thoại (v4.0): mỗi dòng một thẻ, chạm để mở. Khai card={(r) => …} ở DataTable.
+type MCard = { title: ReactNode; right?: ReactNode; line?: ReactNode; foot?: ReactNode; tag?: ReactNode }
+function CardList({ rows, card, open, load }: { rows: any[]; card: (r: any) => MCard; open: (r: any) => void; load?: Load }) {
+  const [n, setN] = useState(30)
+  if (!rows.length) return <div className="card" style={{ textAlign: 'center' }}>{load?.loading ? 'Đang tải…' : load?.err ? <LoadError load={load} /> : 'Không có dòng nào'}</div>
+  return <div className="m-list">
+    {rows.slice(0, n).map((r) => { const c = card(r); return <button type="button" key={r.id} className="m-item" onClick={() => open(r)}>
+      <span className="top-line"><span>{c.title}</span><span>{c.right}</span></span>{c.line && <span>{c.line}</span>}<span className="foot"><span>{c.foot}</span>{c.tag}</span></button> })}
+    {rows.length > n && <Button onClick={() => setN(n + 30)}>Xem thêm ({rows.length - n})</Button>}
+  </div>
 }
 
 /** Thuộc tính loading + chữ khi bảng trống, theo useLoad */

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Alert, App as AntApp, AutoComplete, Button, Col, DatePicker, Form, Input, Row, Segmented, Select, Space, Typography } from 'antd'
+import { Alert, App as AntApp, AutoComplete, Button, Col, DatePicker, Form, Input, Row, Segmented, Select } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { outsideYear, useApp, useLookups, yearDefaultDate } from '../../context'
@@ -31,7 +31,6 @@ export default function AssetVoucherForm() {
   const [form] = Form.useForm()
   const [v, setV] = useState<any>(null)
   const [type, setType] = useState(sp.get('type') || 'GIAO')
-  const [postMode, setPostMode] = useState(id === 'new' && sp.get('st') !== 'draft')
   const [lines, setLines] = useState<any[]>([blank(type === 'NHAN')])
   const [assets, setAssets] = useState<any[]>([])
   const t = ASSET_TYPES[type]
@@ -56,7 +55,7 @@ export default function AssetVoucherForm() {
     const ls = await q(sb.from('asset_voucher_lines').select('*').eq('voucher_id', id).order('sort'))
     setV(x); setType(x.type); form.setFieldsValue({ ...x, date: dayjs(x.date), handed_at: x.handed_at ? dayjs(x.handed_at) : null, to_project_id: x.to_project_id ?? (x.type === 'DIEU_CHUYEN' ? 'central' : undefined) })
     setLines(ls.map((l: any) => ({ ...l, qty: l.qty != null ? Number(l.qty) : undefined, key: l.id, mode: !l.asset_id && l.new_item_id ? 'new' : 'card' })))
-    if (em.takeAutoEdit() && x.status !== 'cancelled' && perm('asset', 'edit')) { setPostMode(x.status === 'posted'); em.startEdit() }
+    if (em.takeAutoEdit() && x.status !== 'cancelled' && perm('asset', 'edit')) { em.startEdit() }
     return x
   }
   useEffect(() => { load().catch((e) => message.error(e.message)) }, [id, projectId])
@@ -69,7 +68,7 @@ export default function AssetVoucherForm() {
   const editable = em.editing && canEditPerm
   const once = useSingleFlight()
   // Nạp lại trước khi sửa: thấy đúng nội dung mới nhất nếu người khác vừa sửa (v3.4)
-  const startEdit = () => once(async () => { try { const x = await load(); if (!x || x.status === 'cancelled') return; setPostMode(x.status === 'posted'); em.startEdit() } catch (e: any) { message.error(e.message) } })
+  const startEdit = () => once(async () => { try { const x = await load(); if (!x || x.status === 'cancelled') return; em.startEdit() } catch (e: any) { message.error(e.message) } })
   const dis = !editable
   const setLine = (key: string, patch: any) => { em.setDirty(); setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l))) }
   const cardOptions = (cur?: string) => assets.filter((a) => a.id === cur || (type === 'NHAN'
@@ -79,7 +78,7 @@ export default function AssetVoucherForm() {
   const cardOf = (cid?: string) => assets.find((a) => a.id === cid)
 
   // v2.6: lưu + ghi sổ / để Nháp trong một lần (voucher_save). Phiếu đã ghi sổ: DB tự bỏ ghi (gộp thẻ con) → lưu → ghi lại; lỗi thì giữ nguyên.
-  const onSave = async () => {
+  const onSave = async (post: boolean) => {
     let h: any
     try { h = await form.validateFields() } catch { return }
     const valid = lines.filter((l) => l.asset_id || l.new_item_id)
@@ -92,7 +91,7 @@ export default function AssetVoucherForm() {
           qty: type === 'GIAO' ? l.qty ?? null : null })
     setBusy(true)
     try {
-      const r = await rpc('voucher_save', { p_kind: 'asset', p_id: v?.id ?? null, p_header: header, p_lines: rows, p_post: postMode })
+      const r = await rpc('voucher_save', { p_kind: 'asset', p_id: v?.id ?? null, p_header: header, p_lines: rows, p_post: post })
       message.success(r.status === 'posted' ? 'Đã ghi sổ' : 'Đã lưu nháp')
       if (isNew) clearDraft(dkey)
       if (isNew) nav('/assets/vouchers/' + r.id, { replace: true })
@@ -103,7 +102,7 @@ export default function AssetVoucherForm() {
   // F8 xóa (v3.1 giống phiếu kho): có quyền Xóa → phiếu Nháp, Đã ghi sổ (thẻ trả về như trước phiếu), Đã hủy; người lập → phiếu Nháp của mình
   const delOne = useBulkDelete('asset_vouchers', v ? [v] : [], () => nav('/assets/vouchers'), assetDeleteOptions)
   const canDelete = !!v?.id && (perm('asset', 'delete') || (v.status === 'draft' && v.created_by === session?.user.id))
-  const createNext = () => nav(`/assets/vouchers/new?type=${type}&st=${(v ? v.status === 'draft' : !postMode) ? 'draft' : 'post'}`)
+  const createNext = () => nav(`/assets/vouchers/new?type=${type}`)
   const addLine = () => { em.setDirty(); setLines((ls) => [...ls, blank(type === 'NHAN')]) }
 
   const cols: any[] = [
@@ -134,17 +133,16 @@ export default function AssetVoucherForm() {
   if (!t) return <Alert type="error" message="Loại phiếu không hợp lệ" />
   return (
     <div className="panel">
-      <PageHeader title={type === 'GIAO' ? (v?.no ? `Phiếu bàn giao ${v.no}` : 'Phiếu bàn giao tài sản, CCDC mới') : v?.no ? `${t.label} ${v.no}` : `Phiếu ${t.label.toLowerCase()} mới`} extra={<>
-        {v && <StatusTag status={v.status} />}
+      <PageHeader back tag={v && <StatusTag status={v.status} />} title={type === 'GIAO' ? (v?.no ? `Phiếu bàn giao ${v.no}` : 'Phiếu bàn giao tài sản, CCDC mới') : v?.no ? `${t.label} ${v.no}` : `Phiếu ${t.label.toLowerCase()} mới`} extra={<>
         {v && <VoucherActions rpcName="asset_action" record={v} module="asset" editing={em.editing} onDone={load} />}
       </>} />
-      <VoucherFormKeys editing={editable} canEdit={canEdit} editHint={editHint} onEdit={startEdit} postMode={postMode} setPostMode={setPostMode}
-        onSave={() => once(onSave)} busy={busy} onNew={canEditPerm && createNext}
+      <VoucherFormKeys editing={editable} canEdit={canEdit} editHint={editHint} onEdit={startEdit} posted={v?.status === 'posted'}
+        onSave={onSave} busy={busy} onNew={canEditPerm && createNext}
         onDelete={canDelete && (() => delOne.ask([v]))} deleteHint={canDelete ? 'Xóa phiếu này' : 'Cần quyền Xóa ở CCDC & Tài sản (người lập chỉ xóa được phiếu Nháp của mình)'} />
       {type === 'DIEU_CHUYEN' && <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Chuyển sang dự án khác: thẻ ở trạng thái Trên đường cho đến khi dự án nhận lập phiếu Nhận về." />}
       <div className="voucher-form" onKeyDownCapture={enterToNext((box) => { if (!dis) { addLine(); focusLastRow(box) } })}>
-      <Form form={form} layout="vertical" disabled={dis} onValuesChange={em.setDirty}>
-        <Row gutter={12}>
+      <Form className="card" form={form} layout="vertical" disabled={dis} onValuesChange={em.setDirty}>
+        <Row gutter={20}>
           {type !== 'GIAO' && <Col xs={12} md={4}><Form.Item name="date" label="Ngày" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={outsideYear(v ? dayjs(v.date).year() : year)} /></Form.Item></Col>}
           {type === 'NHAN' && <Col xs={12} md={6}><Form.Item name="source" label="Nơi đến từ"><AutoComplete options={['Tổng kho', 'Dự án khác', 'Mua mới'].map((value) => ({ value }))} /></Form.Item></Col>}
           {type === 'GIAO' && <Col xs={24} md={8}><Form.Item name="holder" label="Người nhận" rules={[{ required: true, whitespace: true, message: 'Chọn hoặc gõ tên người nhận' }]}
@@ -161,11 +159,10 @@ export default function AssetVoucherForm() {
           <Col xs={24} md={12}><Form.Item name="images" label={type === 'HONG_MAT' ? 'Ảnh hư hỏng (đính sau cũng được)' : type === 'GIAO' ? 'Chữ ký / ảnh biên bản' : 'Ảnh biên bản'}><ImageField folder={projectId!} disabled={dis} appendTo={v && v.status !== 'cancelled' ? { table: 'asset_vouchers', id: v.id } : undefined} /></Form.Item></Col>
         </Row>
       </Form>
-      <Space wrap style={{ marginBottom: 8 }}>
-        <Typography.Text strong>Danh sách thẻ</Typography.Text>
-        {!dis && <Button size="small" icon={<PlusOutlined />} onClick={addLine}>Thêm dòng</Button>}
-      </Space>
-      <LinesTable rows={lines} cols={cols} mFoot={editable && <LinesFoot onAdd={addLine} onSave={() => once(onSave)} busy={busy} saveLabel={postMode ? 'Ghi sổ' : 'Ghi nháp'} />} />
+      <section className="card lines-card">
+      <div className="card-head"><h2>Danh sách thẻ</h2>{!dis && <Button className="d-only" icon={<PlusOutlined />} onClick={addLine}>Thêm dòng</Button>}</div>
+      <LinesTable rows={lines} cols={cols} mFoot={editable && <LinesFoot onAdd={addLine} />} />
+      </section>
       </div>
       <AuditFooter r={v} />
     </div>

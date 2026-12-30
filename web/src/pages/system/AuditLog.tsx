@@ -3,7 +3,7 @@ import { DatePicker, Select, Table } from 'antd'
 import dayjs from 'dayjs'
 import { useLookups } from '../../context'
 import { PageHeader, loadProps } from '../../components'
-import { ReportKeys } from '../../hotkeys'
+import { ReportKeys, useShowFilter } from '../../hotkeys'
 import { AUDIT_TABLES as TABLES, auditAction as ACTION, auditDiff } from '../../lib/audit'
 import { fmtDateTime } from '../../lib/format'
 import { sb, q } from '../../lib/supabase'
@@ -12,7 +12,7 @@ import { optFilter } from '../../lib/text'
 
 // Nhật ký: không ai sửa hay xóa được
 export default function AuditLog() {
-  const [showFilter, setShowFilter] = useState(true)   // F5 hiện / ẩn bộ lọc (v3.0)
+  const [showFilter, setShowFilter] = useShowFilter()
   const { userName, profiles } = useLookups()
   const [rows, setRows] = useState<any[]>([])
   const [table, setTable] = useState<string>()
