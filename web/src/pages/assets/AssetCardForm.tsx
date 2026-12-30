@@ -5,10 +5,10 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, App as AntApp, AutoComplete, Card, Col, DatePicker, Form, Input, InputNumber, Radio, Row, Select, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { useApp, useLookups } from '../../context'
-import { AuditFooter, ImageField, NoProject, PageHeader, StatusTag } from '../../components'
+import { AuditFooter, ImageField, NoProject, NumInput, PageHeader, StatusTag } from '../../components'
 import { EscHint, HotkeyBar, enterToNext, useEditMode } from '../../hotkeys'
 import { ASSET_GROUPS, ASSET_KINDS, ASSET_MANUAL_STATUS, ASSET_STATUS } from '../../lib/constants'
-import { fmtMoney, numFormatter, numParser, toISO } from '../../lib/format'
+import { fmtMoney, toISO } from '../../lib/format'
 import { assetValue } from '../../lib/asset'
 import { rpc, sb, q } from '../../lib/supabase'
 
@@ -101,7 +101,7 @@ export default function AssetCardForm() {
               <Col xs={24} md={8}><Form.Item name="group_name" label="Nhóm"><AutoComplete options={groups.map((value) => ({ value }))} filterOption /></Form.Item></Col>
               <Col xs={12} md={8}><Form.Item name="unit_id" label="Đơn vị tính" rules={[{ required: true }]}>
                 <Select showSearch optionFilterProp="label" options={units.map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
-              <Col xs={12} md={8}><Form.Item name="qty" label="Số lượng" rules={[{ required: true }]}><InputNumber min={0} style={{ width: '100%' }} /></Form.Item></Col>
+              <Col xs={12} md={8}><Form.Item name="qty" label="Số lượng" rules={[{ required: true }]}><NumInput min={0} style={{ width: '100%' }} /></Form.Item></Col>
               <Col xs={24} md={8}><Form.Item name="brand_model" label="Nhãn hiệu / Model"><Input /></Form.Item></Col>
               <Col xs={24} md={8}><Form.Item name="serial" label="Số serial / số khung"><Input placeholder="Nhiều số: cách nhau dấu phẩy" /></Form.Item></Col>
               <Col xs={24} md={8}><Form.Item name="origin" label="Nước SX / Năm SX"><Input placeholder="Nhật Bản / 2026" /></Form.Item></Col>
@@ -113,9 +113,9 @@ export default function AssetCardForm() {
               <Col xs={12} md={8}><Form.Item name="received_date" label="Ngày ghi tăng"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>
               <Col xs={12} md={8}><Form.Item name="voucher_ref" label="Chứng từ gốc (số HĐ / PO)"><Input /></Form.Item></Col>
               <Col xs={24} md={8}><Form.Item name="supplier" label="Nhà cung cấp"><Input /></Form.Item></Col>
-              <Col xs={12} md={8}><Form.Item name="unit_price" label="Đơn giá"><InputNumber min={0} style={{ width: '100%' }} formatter={numFormatter} parser={numParser} /></Form.Item></Col>
+              <Col xs={12} md={8}><Form.Item name="unit_price" label="Đơn giá"><NumInput money min={0} style={{ width: '100%' }} /></Form.Item></Col>
               <Col xs={12} md={8}><Form.Item name="original_value" label="Nguyên giá (= đơn giá × SL)" rules={[{ required: true, message: 'Nhập nguyên giá (0 nếu chưa có)' }]}>
-                <InputNumber min={0} style={{ width: '100%' }} formatter={numFormatter} parser={numParser} /></Form.Item></Col>
+                <NumInput money min={0} style={{ width: '100%' }} /></Form.Item></Col>
               <Col xs={12} md={8}><Form.Item name="warranty_until" label="Hạn bảo hành"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>
               <Col xs={12} md={8}><Form.Item name="use_start_date" label="Ngày bắt đầu sử dụng"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>
               <Col xs={12} md={8}><Form.Item name="useful_months" label="Thời gian phân bổ (tháng)" tooltip="Để trống: giá trị còn lại do kế toán nhập tay">

@@ -7,11 +7,11 @@ import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, StatusTag, DataTable } from '../../components'
 import { BulkSubmit, ImportButton, useBulkDelete } from '../../importui'
 import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../../hotkeys'
-import { stockDeleteOptions } from '../../lib/stock'
+import { stockDeleteOptions, stockPostWarnings } from '../../lib/stock'
 import { useImports } from '../../imports'
 import { FLOW_TYPES, STATUS, STOCK_TYPES } from '../../lib/constants'
 import { fmtDate, fmtQty, toISO } from '../../lib/format'
-import { sb, q } from '../../lib/supabase'
+import { sb, q, fetchAll } from '../../lib/supabase'
 
 export default function StockList() {
   const [sp] = useSearchParams()
@@ -32,10 +32,12 @@ export default function StockList() {
 
   useEffect(() => {
     if (!projectId) return
-    let qq = sb.from('stock_vouchers').select('*, pos(no), stock_lines(qty)').eq('project_id', projectId).order('date', { ascending: false }).order('no', { ascending: false })
-    if (type) qq = qq.eq('type', type)
-    if (range?.[0]) qq = qq.gte('date', toISO(range[0])).lte('date', toISO(range[1]))
-    q(qq).then(setRows).catch((e) => message.error(e.message))
+    fetchAll(() => {
+      let qq = sb.from('stock_vouchers').select('*, pos(no), stock_lines(qty, item_id)').eq('project_id', projectId).order('date', { ascending: false }).order('no', { ascending: false }).order('id')
+      if (type) qq = qq.eq('type', type)
+      if (range?.[0]) qq = qq.gte('date', toISO(range[0])).lte('date', toISO(range[1]))
+      return qq
+    }).then(setRows).catch((e) => message.error(e.message))
   }, [projectId, type, range, tick])
 
   useEffect(() => {
@@ -44,9 +46,9 @@ export default function StockList() {
   }, [selected])
 
   const data = useMemo(() => rows.filter((r) => !status || r.status === status).map((r) => ({
-    ...r, n: r.stock_lines.length, total: r.stock_lines.reduce((s: number, l: any) => s + Number(l.qty), 0),
+    ...r, n: r.stock_lines.length, items: [...new Set(r.stock_lines.map((l: any) => itemById(l.item_id)?.name).filter(Boolean))].join(', '), total: r.stock_lines.reduce((s: number, l: any) => s + Number(l.qty), 0),
     ref: r.type === 'NK' ? r.pos?.no : ['XK', 'TL'].includes(r.type) ? crews.find((c) => c.id === r.crew_id)?.name : r.type === 'XH' ? reasons.find((x) => x.id === r.cancel_reason_id)?.name : r.reason,
-  })), [rows, status, crews, reasons])
+  })), [rows, status, crews, reasons, itemById])
 
   // v2.3: ai cũng tích được; xóa được phiếu Nháp / Đã ghi sổ / Đã hủy (DB kiểm: người lập hoặc Quản trị, tháng chưa khóa)
   const bulk = useBulkDelete('stock_vouchers', data, () => { setSelected(null); setTick((x) => x + 1) }, stockDeleteOptions(itemLabel))
@@ -63,9 +65,9 @@ export default function StockList() {
         {perm('stock', 'edit') && !t && <Dropdown menu={{ items: addTypes.map((k) => ({ key: k, label: STOCK_TYPES[k].label })), onClick: (e) => nav('/stock/new?type=' + e.key) }}>
             <Button icon={<PlusOutlined />}>Tạo phiếu loại…</Button></Dropdown>}
         {perm('stock', 'edit') && <ImportButton def={imp.stock} onDone={() => setTick((x) => x + 1)} />}
-        {perm('stock', 'edit') && <BulkSubmit rows={data} rpcName="stock_action" onDone={() => setTick((x) => x + 1)} />}
+        {perm('stock', 'edit') && <BulkSubmit rows={data} rpcName="stock_action" warn={(d) => stockPostWarnings(d, itemLabel)} onDone={() => setTick((x) => x + 1)} />}
         <ExcelButton name={`phieu-kho${type ? '-' + type : ''}`} rows={data} cols={[{ title: 'Số phiếu', key: 'no' }, { title: 'Ngày', value: (r) => fmtDate(r.date) },
-          { title: 'Loại', value: (r) => STOCK_TYPES[r.type].short }, { title: 'PO / Tổ đội / Lý do', key: 'ref' }, { title: 'Số dòng', key: 'n' },
+          { title: 'Loại', value: (r) => STOCK_TYPES[r.type].short }, { title: 'PO / Tổ đội / Lý do', key: 'ref' }, { title: 'Vật tư', key: 'items' }, { title: 'Số dòng', key: 'n' },
           { title: 'Tổng số lượng', key: 'total' }, { title: 'Trạng thái', value: (r) => STATUS[r.status].text }, { title: 'Người lập', value: (r) => userName(r.created_by) }, { title: 'Diễn giải', key: 'description' }]} />
       </>} />
       <HotkeyBar actions={[
@@ -85,14 +87,16 @@ export default function StockList() {
       </Typography.Text>}
       <DataTable id="stock-list" rowKey="id" size="small" dataSource={data} pagination={{ pageSize: 50 }} rowSelection={bulk.rowSelection}
         onRow={(r) => ({ onClick: () => setSelected(r), onDoubleClick: () => nav('/stock/' + r.id), style: { cursor: 'pointer', background: r.id === selected?.id ? ROW_SELECTED_BG : undefined } })}
-        summary={(d: readonly any[]) => <Table.Summary.Row><Table.Summary.Cell index={0} colSpan={bulk.rowSelection ? 6 : 5}>Tổng</Table.Summary.Cell>
-          <Table.Summary.Cell index={bulk.rowSelection ? 6 : 5} align="right">{fmtQty(d.reduce((s, r: any) => s + r.total, 0))}</Table.Summary.Cell></Table.Summary.Row>}
+        summary={(d: readonly any[]) => <Table.Summary.Row><Table.Summary.Cell index={0} colSpan={(bulk.rowSelection ? 8 : 7) - (type ? 1 : 0)}>Tổng đã ghi sổ (không tính phiếu Nháp, Đã hủy)</Table.Summary.Cell>
+          <Table.Summary.Cell index={(bulk.rowSelection ? 8 : 7) - (type ? 1 : 0)} align="right">{fmtQty(d.reduce((s, r: any) => s + (r.status === 'posted' ? r.total : 0), 0))}</Table.Summary.Cell></Table.Summary.Row>}
         columns={[
           { title: 'Số phiếu', dataIndex: 'no', render: (v, r) => <a onClick={() => nav('/stock/' + r.id)}>{v || <i>Nháp – chưa có số</i>}</a> },
           { title: 'Ngày', dataIndex: 'date', render: fmtDate },
-          { title: 'Loại', dataIndex: 'type', render: (v) => STOCK_TYPES[v].short },
+          !type && { title: 'Loại', dataIndex: 'type', render: (v) => STOCK_TYPES[v].short },
           { title: 'PO / Tổ đội / Lý do', dataIndex: 'ref' },
-          { title: 'Số dòng', dataIndex: 'n', align: 'right' },
+          { title: 'Vật tư', dataIndex: 'items', width: 200 },
+          { title: 'Diễn giải', dataIndex: 'description', width: 180 },
+          { title: 'Số dòng', dataIndex: 'n', width: 90, align: 'right' },
           { title: 'Tổng SL', dataIndex: 'total', align: 'right', render: fmtQty },
           { title: 'Trạng thái', dataIndex: 'status', render: (v, r) => <>{<StatusTag status={v} />}{r.reject_reason && v === 'draft' && <Typography.Text type="danger"> Bị trả lại</Typography.Text>}</> },
           { title: 'Người lập', dataIndex: 'created_by', sortValue: (r: any) => userName(r.created_by), render: userName },

@@ -136,7 +136,7 @@ export function LookupProvider({ children }: { children: ReactNode }) {
       q(sb.from('cancel_reasons').select('*').order('code')),
       q(sb.from('expense_categories').select('*').order('code')),
       q(sb.from('warehouses').select('*').order('code')),
-      q(sb.from('items').select('*').order('code').limit(10000)),
+      fetchAll(() => sb.from('items').select('*').order('code').order('id')),
       q(sb.from('profiles').select('id, full_name, email, active, is_admin')),
     ])
     let zones: any[] = [], workItems: any[] = []

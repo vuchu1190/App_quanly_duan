@@ -147,8 +147,8 @@ export function useBulkDelete(table: string, rows: any[], onDone: () => void,
   }
 }
 
-export function BulkSubmit({ rows, rpcName, action = 'submit', label = 'Ghi sổ các phiếu nháp', onDone }:
-  { rows: any[]; rpcName: string; action?: string; label?: string; onDone?: () => void }) {
+export function BulkSubmit({ rows, rpcName, action = 'submit', label = 'Ghi sổ các phiếu nháp', onDone, warn }:
+  { rows: any[]; rpcName: string; action?: string; label?: string; onDone?: () => void; warn?: (drafts: any[]) => Promise<string[]> }) {
   const { modal } = AntApp.useApp()
   const [busy, setBusy] = useState(false)
   const drafts = rows.filter((r) => r.status === 'draft')
@@ -169,11 +169,16 @@ export function BulkSubmit({ rows, rpcName, action = 'submit', label = 'Ghi sổ
       content: fails.length ? <><p>Các phiếu chưa xử lý được (vẫn ở Nháp):</p><ul>{fails.map((f) => <li key={f}>{f}</li>)}</ul></> : rpcName === 'po_action' ? 'Các PO đã gửi đi.' : 'Các phiếu đã ghi sổ.',
     })
   }
+  const ask = async () => {
+    const warns = warn ? await warn(drafts).catch(() => []) : []
+    modal.confirm({
+      title: `${label} (${drafts.length} phiếu)?`, width: 560, onOk: run,
+      content: <>Làm lần lượt theo ngày, ghi sổ ngay. Phiếu lỗi (ví dụ tháng đã khóa sổ, thiếu thông tin) giữ nguyên ở Nháp và được liệt kê lại.
+        {warns.length > 0 && <Alert type="warning" showIcon style={{ marginTop: 8 }} message="Sau khi ghi sổ, tồn kho bị âm:" description={<ul style={{ margin: 0, paddingLeft: 18 }}>{warns.map((w) => <li key={w}>{w}</li>)}</ul>} />}</>,
+    })
+  }
   return (
-    <Button icon={<SendOutlined />} loading={busy} onClick={() => modal.confirm({
-      title: `${label} (${drafts.length} phiếu)?`, content: 'Làm lần lượt theo ngày, ghi sổ ngay. Phiếu lỗi (ví dụ tháng đã khóa sổ, thiếu thông tin) giữ nguyên ở Nháp và được liệt kê lại.',
-      onOk: run,
-    })}>{label} ({drafts.length})</Button>
+    <Button icon={<SendOutlined />} loading={busy} onClick={ask}>{label} ({drafts.length})</Button>
   )
 }
 

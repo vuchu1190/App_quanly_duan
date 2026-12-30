@@ -18,15 +18,16 @@ Mục tiêu: màn hình mới trông và thao tác giống hệt màn hình cùn
 Đọc mẫu trước, giữ cùng bố cục, cột, nút, màu.
 
 ## 2. Dùng lại, không viết mới
-- Component (`components.tsx`): `PageHeader`, `StatusTag`, `ExcelButton`, `VoucherActions`, `AuditFooter`, `ItemSelect`, `ZoneSelect`, `WorkItemSelect`, `ImageField`, `Thumbs`, `NoProject`.
+- Component (`components.tsx`): `PageHeader`, `StatusTag`, `ExcelButton`, `VoucherActions`, `AuditFooter`, `ItemSelect`, `ZoneSelect`, `WiPicker`, `NumInput` (mọi ô số, tiền thêm `money`), `LinesTable` + `LinesFoot` (dòng phiếu, tự thành thẻ trên điện thoại), `ImageField`, `Thumbs`, `NoProject`.
 - Ngữ cảnh: `useApp()` (dự án đang chọn), `useLookups()` (vật tư, đơn vị, tổ đội, phân khu).
-- Định dạng (`lib/format.ts`): `fmtMoney`, `fmtQty`, `fmtDate`, `toISO`; ô nhập số dùng `numFormatter` / `numParser`.
+- Định dạng (`lib/format.ts`): `fmtMoney`, `fmtQty`, `fmtDate`, `toISO`; đọc số gõ tay / dán Excel dùng `parseNum`.
 - Hằng số (`lib/constants.ts`): trạng thái, vai trò, loại phiếu – thêm vào đây nếu cần, không viết cứng trong trang.
 - Đọc dữ liệu nhiều dòng dùng `fetchAll` (`lib/supabase.ts`) để không bị cắt ở 1.000 dòng.
+- Nút Ghi chống bấm trùng: `HotkeyBar` đã khóa F3; nút Ghi đặt riêng thì bọc `useSingleFlight` (`hotkeys.tsx`).
 - Chỉ tạo component mới khi không có cái tương tự; nếu dùng ở 2 nơi trở lên thì đưa vào `components.tsx`.
 
 ## 3. Gắn vào app
-- Thêm `Route` và mục menu trong `Shell.tsx`; điều kiện `anyRole([...])` phải khớp đúng policy ở DB.
+- Thêm `Route` và mục menu trong `Shell.tsx`; điều kiện `perm('phân hệ', 'view')` phải khớp đúng policy ở DB.
 - Quyền thật nằm ở DB; nếu cần đổi quyền → dùng skill `btc-db-change`.
 - Báo cáo: có bộ lọc kỳ (DatePicker range) và nút xuất Excel như mẫu; tính tổng ở DB khi dữ liệu lớn.
 

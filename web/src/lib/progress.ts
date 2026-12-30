@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchAll, sb } from './supabase'
 import { buildZoneTree, isM2 } from './tree'
+import { lineSupply, supplyPct } from './po'
 
 // Màu tiến độ: xanh = 100%, vàng = 1 đến 99%, đỏ = 0%, xám = chưa có số liệu.
 // Ba màu này chỉ dùng cho trạng thái tiến độ.
@@ -41,27 +42,29 @@ export function useProgress(projectId: string | null, zones: any[], workItems: a
     if (!projectId || !units.length) return
     try {
       const [latest, pl] = await Promise.all([
-        fetchAll(() => sb.from('work_item_progress').select('*').eq('project_id', projectId)),
-        fetchAll(() => sb.from('po_line_progress').select('zone_id, work_item_id, item_id, qty, supplied').eq('project_id', projectId).neq('po_status', 'draft')),
+        fetchAll(() => sb.from('work_item_progress').select('*').eq('project_id', projectId).order('work_item_id')),
+        fetchAll(() => sb.from('po_line_progress').select('id, zone_id, work_item_id, item_id, qty, supplied').eq('project_id', projectId).neq('po_status', 'draft').order('id')),
       ])
       const tree = buildZoneTree(zones, workItems)
       const m2 = units.find((u) => u.code === 'm2')?.id
       const itemMap = new Map(items.map((i) => [i.id, i]))
       const L: Record<string, any> = {}; latest.forEach((x: any) => { L[x.work_item_id] = x })
       // Cấp hàng theo hạng mục (chỉ VT chính m²)
-      const sup = new Map<string, { q: number; s: number }>()
+      type Sup = { qty: number; supplied: number; ok: number; remain: number }
+      const zero = (): Sup => ({ qty: 0, supplied: 0, ok: 0, remain: 0 })
+      const sup = new Map<string, Sup>()
       pl.forEach((l: any) => {
         const it = itemMap.get(l.item_id); if (!(it?.category === 'CHINH' && it?.unit_id === m2)) return
-        const a = sup.get(l.work_item_id) || { q: 0, s: 0 }; a.q += Number(l.qty); a.s += Number(l.supplied); sup.set(l.work_item_id, a)
+        const a = sup.get(l.work_item_id) || zero(), x = lineSupply(l); a.qty += Number(l.qty); a.supplied += Number(l.supplied); a.ok += x.ok; a.remain += x.remain; sup.set(l.work_item_id, a)
       })
-      const pctOf = (a?: { q: number; s: number }) => (a && a.q ? (a.s / a.q) * 100 : null)
+      const pctOf = (a?: Sup) => (a ? supplyPct(a) : null)
       const wiRec: ZoneProg['wi'] = {}
       workItems.forEach((w) => { const x = L[w.id]; wiRec[w.id] = { build: x ? Number(x.pct) : null, qty: x?.qty_done ?? null, date: x?.date ?? null, by: x?.created_by ?? null, supply: pctOf(sup.get(w.id)) } })
       const out: Record<string, ZoneProg> = {}
       zones.forEach((z) => {
         const wis = tree.subtreeWis(z.id).filter((w) => w.active)
         const wi: ZoneProg['wi'] = {}; wis.forEach((w) => { wi[w.id] = wiRec[w.id] })
-        const tot = wis.reduce((a, w) => { const x = sup.get(w.id); if (x) { a.q += x.q; a.s += x.s } return a }, { q: 0, s: 0 })
+        const tot = wis.reduce((a, w) => { const x = sup.get(w.id); if (x) { a.qty += x.qty; a.supplied += x.supplied; a.ok += x.ok; a.remain += x.remain } return a }, zero())
         const dates = wis.map((w) => L[w.id]?.date).filter(Boolean).sort()
         out[z.id] = { build: wis.some((w) => L[w.id]) ? zoneBuildPct(wis, L) : (wis.length ? 0 : null), supply: pctOf(tot), lastDate: dates.pop() || null,
           direct: tree.wiOf(z.id).filter((w) => w.active).length, wi }

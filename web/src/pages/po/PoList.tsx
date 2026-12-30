@@ -8,9 +8,8 @@ import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../
 import { useImports } from '../../imports'
 import { PO_STATUS, PO_TYPES } from '../../lib/constants'
 import { fmtDate, fmtPct, fmtQty, toISO } from '../../lib/format'
-import { sb, q } from '../../lib/supabase'
-
-export const pct = (a: number, b: number) => (b > 0 ? (a / b) * 100 : null)
+import { sb, fetchAll } from '../../lib/supabase'
+import { lineSupply, sumSupply } from '../../lib/po'
 
 // Xóa PO (v2.5): mọi trạng thái, trừ PO đã có phiếu nhập (rec > 0). DB kiểm lại cả phiếu Nháp gắn PO.
 export const poDeleteOptions = (everyone: boolean) => ({
@@ -39,8 +38,8 @@ export default function PoList() {
   useEffect(() => {
     if (!projectId) return
     Promise.all([
-      q(sb.from('pos').select('*').eq('project_id', projectId).order('date', { ascending: false }).order('no', { ascending: false })),
-      q(sb.from('po_line_progress').select('*').eq('project_id', projectId)),
+      fetchAll(() => sb.from('pos').select('*').eq('project_id', projectId).order('date', { ascending: false }).order('no', { ascending: false })),
+      fetchAll(() => sb.from('po_line_progress').select('*').eq('project_id', projectId).order('id')),
     ]).then(([p, l]) => { setPos(p); setLines(l) }).catch((e) => message.error(e.message))
   }, [projectId, tick])
 
@@ -51,10 +50,9 @@ export default function PoList() {
     && (!range?.[0] || (p.date >= toISO(range[0]) && p.date <= toISO(range[1])))
     && (!inZone || lines.some((l) => l.po_id === p.id && inZone.has(l.zone_id)))).map((p) => {
     const ls = lines.filter((l) => l.po_id === p.id)
-    const qty = ls.reduce((s, l) => s + Number(l.qty), 0), sup = ls.reduce((s, l) => s + Number(l.supplied), 0)
     const need = ls.map((l) => l.need_date).filter(Boolean).sort()[0]
     const rec = ls.reduce((s, l) => s + Number(l.received || 0), 0)
-    return { ...p, n: ls.length, pct: pct(sup, qty), need, rec }
+    return { ...p, n: ls.length, pct: sumSupply(ls).pct, need, rec }
   }), [pos, lines, status, type, inZone, kw, range])
 
   const selLines = lines.filter((l) => l.po_id === selected).sort((a, b) => a.sort - b.sort)
@@ -114,8 +112,8 @@ export default function PoList() {
           { title: 'ĐVT', key: 'unit', width: 70, sortValue: (l: any) => unitName(itemById(l.item_id)?.unit_id), render: (_: any, l: any) => unitName(itemById(l.item_id)?.unit_id) },
           { title: 'KL yêu cầu', dataIndex: 'qty', align: 'right', sortValue: (l: any) => Number(l.qty), render: fmtQty },
           { title: 'Đã cấp', dataIndex: 'supplied', align: 'right', sortValue: (l: any) => Number(l.supplied), render: fmtQty },
-          { title: 'Còn thiếu', key: 'remain', align: 'right', sortValue: (l: any) => Math.max(0, l.qty - l.supplied), render: (_: any, l: any) => fmtQty(Math.max(0, l.qty - l.supplied)) },
-          { title: '%', key: 'pct', align: 'right', width: 80, sortValue: (l: any) => pct(l.supplied, l.qty), render: (_: any, l: any) => { const p = pct(l.supplied, l.qty); return <span style={{ color: p > 100 ? '#d46b08' : undefined }}>{fmtPct(p)}</span> } },
+          { title: 'Còn thiếu', key: 'remain', align: 'right', sortValue: (l: any) => lineSupply(l).remain, render: (_: any, l: any) => fmtQty(lineSupply(l).remain) },
+          { title: '%', key: 'pct', align: 'right', width: 80, sortValue: (l: any) => sumSupply([l]).pct, render: (_: any, l: any) => { const p = sumSupply([l]).pct; return <span style={{ color: (p ?? 0) > 100 ? '#d46b08' : undefined }}>{fmtPct(p)}</span> } },
           { title: 'Cần hàng', dataIndex: 'need_date', render: fmtDate },
         ]} />
       </>}

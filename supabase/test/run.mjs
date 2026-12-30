@@ -770,6 +770,54 @@ await throws('Không ghi thẳng vào lịch sử sao lưu', () => as('admin', `
 await ok('Người ngoài dự án không thấy lịch sử sao lưu', async () => eq((await one('out', 'select count(*) n from backup_log')).n, 0, 'số dòng'))
 console.log('Xóa dữ liệu dự án, xóa tài khoản (v3.3, migration 019)')
 await db.exec(readFileSync(new URL('../migrations/019_purge.sql', import.meta.url), 'utf8'))
+console.log('Sửa lỗi sau đợt test (v3.4, migration 020)')
+{
+  const wx = (await one('admin', `insert into work_items(zone_id,code,name,design_qty) values($1,'T20','Thử 020',1000) returning id`, [Z])).id
+  await as('admin', `insert into progress_updates(project_id,zone_id,work_item_id,date,qty_done,pct) values($1,$2,$3,'2026-12-10',500,0)`, [P, Z, wx])
+  const po = (await one('admin', `insert into pos(project_id,basis,date) values($1,'Thử 020','2026-12-01') returning id`, [P])).id
+  const pl = (await one('admin', `insert into po_lines(po_id,zone_id,work_item_id,item_id,qty) values($1,$2,$3,$4,20) returning id`, [po, Z, wx, VT])).id
+  await one('admin', `select po_action($1,'send')`, [po])
+  const nk = await vs('admin', 'stock', null, { project_id: P, type: 'NK', date: '2026-12-10', warehouse_id: await WH(), po_id: po }, [{ item_id: VT, qty: 20, po_line_id: pl }], true)
+  await as('admin', 'update po_lines set qty=100 where id=$1', [pl])   // lỗi cũ: vẫn 'done'
+  const pst = async () => (await one('admin', 'select status from pos where id=$1', [po])).status
+  eq(await pst(), 'done', 'trước 020')
+  await db.exec(readFileSync(new URL('../migrations/020_checks.sql', import.meta.url), 'utf8'))
+  await ok('Chạy 020: PO cũ sai trạng thái được tính lại', async () => eq(await pst(), 'supplying', 'PO'))
+  await ok('Giảm KL PO về 20 → Đã cấp đủ; thêm dòng mới → Đang cấp; xóa dòng → Đã cấp đủ', async () => {
+    await as('admin', 'update po_lines set qty=20 where id=$1', [pl]); eq(await pst(), 'done', 'giảm')
+    const l2 = (await one('admin', `insert into po_lines(po_id,zone_id,work_item_id,item_id,qty) values($1,$2,$3,$4,5) returning id`, [po, Z, wx, VT])).id; eq(await pst(), 'supplying', 'thêm')
+    await as('admin', 'delete from po_lines where id=$1', [l2]); eq(await pst(), 'done', 'xóa')
+  })
+  await throws('Sau khi trạng thái PO tự đổi, vẫn không sửa thẳng được trạng thái', () => as('admin', `update pos set status='sent' where id=$1`, [po]), /đổi qua nút/)
+  const pct = async () => Number((await one('admin', 'select pct from work_item_progress where work_item_id=$1', [wx])).pct)
+  await ok('Đổi KL thiết kế 1.000 → 500 m²: 50% thành 100%', async () => { eq(await pct(), 50, 'trước'); await as('admin', 'update work_items set design_qty=500 where id=$1', [wx]); eq(await pct(), 100, 'sau') })
+  const Z2 = (await one('admin', `insert into zones(project_id,code,name) values($1,'Z020','Khu dự án 2') returning id`, [P2])).id
+  const W2 = (await one('admin', `insert into work_items(zone_id,code,name) values($1,'S','Sàn') returning id`, [Z2])).id
+  const wh2 = (await one('admin', 'select warehouse_id w from projects where id=$1', [P2])).w
+  await throws('Xuất thi công vào hạng mục của dự án khác', async () => vs('admin', 'stock', null, { project_id: P, type: 'XK', date: '2026-12-10', warehouse_id: await WH(), crew_id: CREW }, [{ item_id: VT, qty: 1, zone_id: Z2, work_item_id: W2 }], true), /không thuộc dự án/)
+  await throws('Phiếu dự án 1 trỏ kho dự án 2', () => vs('admin', 'stock', null, { project_id: P, type: 'NK', date: '2026-12-10', warehouse_id: wh2 }, [{ item_id: VT, qty: 1 }], true), /Kho không thuộc/)
+  await throws('PO dùng hạng mục của dự án khác', () => as('admin', `insert into po_lines(po_id,zone_id,work_item_id,item_id,qty) values($1,$2,$3,$4,1)`, [po, Z2, W2, VT]), /không thuộc dự án/)
+  await throws('Phiếu chi gắn hạng mục của dự án khác', () => vs('admin', 'cash', null, { project_id: P, type: 'PC', date: '2026-12-10', person: 'a', reason: 'b', amount: 1, expense_category_id: CAT, zone_id: Z2, work_item_id: W2 }, null, true), /không thuộc dự án/)
+  const upd = async () => (await db.query('select to_jsonb(updated_at) u from stock_vouchers where id=$1', [nk.id])).rows[0].u
+  await ok('Hai người cùng sửa: người ghi sau bị báo, nội dung người trước giữ nguyên', async () => {
+    const u0 = await upd()
+    await vs('admin', 'stock', nk.id, { description: 'người 1', updated_at: u0 }, [{ item_id: VT, qty: 20, po_line_id: pl }], true)
+    await throws('  người 2 ghi đè', () => vs('admin', 'stock', nk.id, { description: 'người 2', updated_at: u0 }, [{ item_id: VT, qty: 1, po_line_id: pl }], true), /người khác sửa/)
+    const x = await one('admin', 'select description, status from stock_vouchers where id=$1', [nk.id]); eq(x.description, 'người 1', 'nội dung'); eq(x.status, 'posted', 'trạng thái')
+    await vs('admin', 'stock', nk.id, { description: 'người 2', updated_at: await upd() }, [{ item_id: VT, qty: 20, po_line_id: pl }], true)
+  })
+  await db.query(`insert into period_locks(project_id,month,locked) values ($1,'2026-12-01',true) on conflict (project_id,month) do update set locked=true`, [P])
+  await throws('Tháng khóa sổ: không thêm tiến độ', () => as('admin', `insert into progress_updates(project_id,zone_id,work_item_id,date,qty_done,pct) values($1,$2,$3,'2026-12-11',1,0)`, [P, Z, wx]), /đã khóa sổ/)
+  await throws('Tháng khóa sổ: không sửa tiến độ', () => as('admin', 'update progress_updates set qty_done=1 where work_item_id=$1', [wx]), /đã khóa sổ/)
+  await throws('Tháng khóa sổ: không xóa tiến độ', () => as('admin', 'delete from progress_updates where work_item_id=$1', [wx]), /đã khóa sổ/)
+  await ok('Tháng khóa sổ: vẫn đính thêm ảnh, vẫn tính lại % khi đổi KL thiết kế, vẫn tăng KL PO', async () => {
+    await as('admin', `select add_images('progress_updates', (select id from progress_updates where work_item_id=$1), array['a.jpg'])`, [wx])
+    await as('admin', 'update work_items set design_qty=1000 where id=$1', [wx]); eq(await pct(), 50, '%')
+    await as('admin', 'update po_lines set qty=30 where id=$1', [pl]); eq(await pst(), 'supplying', 'PO')
+  })
+  await db.query(`update period_locks set locked=false where project_id=$1`, [P])
+  await db.query('delete from work_items where id=$1', [W2]); await db.query('delete from zones where id=$1', [Z2])
+}
 const purge = (u, p, mode, code) => one(u, 'select project_purge($1,$2,$3) c', [p, mode, code])
 const n = async (sql, p) => Number((await db.query(sql, p)).rows[0].n)
 const CODE = (await db.query('select code from projects where id=$1', [P])).rows[0].code

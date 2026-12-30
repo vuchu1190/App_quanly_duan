@@ -8,7 +8,7 @@ import { fmtDate, fmtMoney, fmtQty, moneyToWords } from '../../lib/format'
 import { sb, q } from '../../lib/supabase'
 
 // Mẫu in theo Thông tư 99/2025/TT-BTC: 01-VT, 02-VT, 01-TT, 02-TT. Kế toán xác nhận mẫu trước khi dùng chính thức.
-const COMPANY = (import.meta.env.VITE_COMPANY_NAME as string) || '................................'
+const COMPANY = (import.meta.env.VITE_COMPANY_NAME as string) || 'Công ty CP Đá Granite & Marble tự nhiên Thiên Sơn'
 const css = `
 .sheet { width: 190mm; margin: 0 auto; padding: 10mm 0; font-family: 'Times New Roman', serif; font-size: 13px; color: #000; background: #fff; }
 .sheet table.lines { width: 100%; border-collapse: collapse; margin: 8px 0; }
@@ -71,7 +71,7 @@ export default function PrintPage() {
       <p className="c">({t.label} – {t.flow})</p>
       {isIn ? <>
         <p>- Họ và tên người giao: {v.deliverer || (v.type === 'TL' ? crew : '')}</p>
-        <p>- Theo {v.type === 'NK' ? <>PO số {v.pos?.no}{v.central_no ? `, phiếu xuất Tổng kho số ${v.central_no}` : ''}</> : v.type === 'TL' ? `tổ đội ${crew} trả lại` : 'tồn đầu kỳ'}</p>
+        <p>- Theo {v.type === 'NK' ? [v.pos?.no ? `PO số ${v.pos.no}` : 'nhập ngoài PO', v.central_no && `phiếu xuất Tổng kho số ${v.central_no}`].filter(Boolean).join(', ') : v.type === 'TL' ? `tổ đội ${crew} trả lại` : 'tồn đầu kỳ'}</p>
         <p>- Nhập tại kho: {lk.warehouses.find((w) => w.id === v.warehouse_id)?.name}</p>
       </> : <>
         <p>- Họ và tên người nhận hàng: {v.receiver || crew || ''}</p>

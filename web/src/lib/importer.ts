@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
+import { parseNum } from './format'
 
 // Một dòng đọc từ Excel: khóa là tiêu đề cột (đã bỏ dấu * và khoảng trắng thừa), n = số dòng trong file
 export type Row = Record<string, any> & { __n: number }
@@ -58,16 +59,7 @@ export const norm = (s: any) => String(s ?? '').replace(/²/g, '2').replace(/³/
 
 export const txt = (v: any) => (v === null || v === undefined ? '' : String(v).trim())
 
-export function num(v: any): number | null {
-  if (typeof v === 'number') return isFinite(v) ? v : null
-  let s = txt(v).replace(/\s/g, '')
-  if (!s) return null
-  if (s.includes(',') && s.includes('.')) s = s.replace(/\./g, '').replace(',', '.')   // 1.250,5
-  else if (s.includes(',')) s = s.replace(',', '.')                                       // 12,5
-  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '')                       // 1.250.000
-  const n = Number(s)
-  return isNaN(n) ? null : n
-}
+export const num = parseNum
 
 export function date(v: any): Dayjs | null {
   if (v instanceof Date) return dayjs(new Date(v.getFullYear(), v.getMonth(), v.getDate(), 12))

@@ -25,3 +25,7 @@ export const cashDeleteOptions = {
 export const expenseTree = (expenseCats: any[]) => expenseCats.filter((c) => !c.parent_id && c.active).map((p) => ({
   value: p.id, title: p.name, children: expenseCats.filter((c) => c.parent_id === p.id && c.active).map((c) => ({ value: c.id, title: c.name })),
 }))
+
+/** Thứ tự ghi sổ quỹ (v3.4): theo ngày; cùng ngày thì số dư đầu kỳ → thu → chi, để cột Tồn không âm giả */
+const CASH_ORDER: Record<string, number> = { DK: 0, PT: 1, PC: 2 }
+export const byCashOrder = (a: any, b: any) => a.date.localeCompare(b.date) || (CASH_ORDER[a.type] ?? 9) - (CASH_ORDER[b.type] ?? 9) || String(a.no ?? '').localeCompare(String(b.no ?? ''))

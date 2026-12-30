@@ -8,15 +8,15 @@ import { BackupReminder } from './system/Backup'
 import { STOCK_TYPES, ASSET_TYPES, CASH_TYPES } from '../lib/constants'
 import { fmtDate, fmtMoney, fmtPct, fmtQty } from '../lib/format'
 import { fetchAll, sb, q } from '../lib/supabase'
+import { sumSupply } from '../lib/po'
 import { pctColor, projectBuildPct, useProgress } from '../lib/progress'
 
 const staleN = (data: any) => !data ? '…' : Object.values(data).filter((z: any) => z.direct > 0 && (!z.lastDate || dayjs().diff(dayjs(z.lastDate), 'day') > 7)).length
 
 // "Dự án hôm nay ổn không?" trả lời trong 10 giây
 export default function Dashboard() {
-  const { projectId, project, perm, session, isAdmin } = useApp()
-  const approver = perm('stock', 'edit') || perm('asset', 'edit') || perm('cash', 'edit')   // phiếu Chờ duyệt cũ (nếu còn)
-  const { itemById, units, wiById, zones, workItems, items, tree } = useLookups()
+  const { projectId, project, perm, isAdmin } = useApp()
+  const { itemById, units, wiById, zones, workItems, items, tree, userName } = useLookups()
   const prog = useProgress(projectId, zones, workItems, items, units)
   const nav = useNavigate()
   const [d, setD] = useState<any>(null)
@@ -24,21 +24,19 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!projectId || !units.length) return
-    const uid = session!.user.id
     const m0 = dayjs().startOf('month').format('YYYY-MM-DD'), pm0 = dayjs().subtract(1, 'month').startOf('month').format('YYYY-MM-DD')
     ;(async () => {
       const [pl, mv, sv, av, cv, assets, bal] = await Promise.all([
-        fetchAll(() => sb.from('po_line_progress').select('*').eq('project_id', projectId).neq('po_status', 'draft')),
-        fetchAll(() => sb.from('stock_moves').select('type, qty, item_id, date').eq('project_id', projectId).in('type', ['NK', 'XH']).gte('date', pm0)),
-        q(sb.from('stock_vouchers').select('id, no, type, status, created_by, reject_reason, date').eq('project_id', projectId).or('status.eq.pending,and(status.eq.draft,reject_reason.not.is.null)')),
-        q(sb.from('asset_vouchers').select('id, no, type, status, created_by, reject_reason, date').eq('project_id', projectId).or('status.eq.pending,and(status.eq.draft,reject_reason.not.is.null)')),
-        seeCash ? q(sb.from('cash_vouchers').select('id, no, type, status, created_by, reject_reason, date, amount').eq('project_id', projectId).or('status.eq.pending,and(status.eq.draft,reject_reason.not.is.null)')) : Promise.resolve([]),
+        fetchAll(() => sb.from('po_line_progress').select('*').eq('project_id', projectId).neq('po_status', 'draft').order('id')),
+        fetchAll(() => sb.from('stock_moves').select('line_id, type, qty, item_id, date').eq('project_id', projectId).in('type', ['NK', 'XH']).gte('date', pm0).order('line_id')),
+        q(sb.from('stock_vouchers').select('id, no, type, status, created_by, date').eq('project_id', projectId).in('status', ['draft', 'pending'])),
+        q(sb.from('asset_vouchers').select('id, no, type, status, created_by, date').eq('project_id', projectId).in('status', ['draft', 'pending'])),
+        seeCash ? q(sb.from('cash_vouchers').select('id, no, type, status, created_by, date').eq('project_id', projectId).in('status', ['draft', 'pending'])) : Promise.resolve([]),
         q(sb.from('assets').select('status, original_value').eq('project_id', projectId).neq('status', 'THANH_LY')),
         seeCash ? q(sb.from('cash_balance').select('balance').eq('project_id', projectId)) : Promise.resolve([]),
       ])
       const m2 = units.find((u) => u.code === 'm2')?.id
       const main = pl.filter((l: any) => { const it = itemById(l.item_id); return it?.category === 'CHINH' && it?.unit_id === m2 })
-      const poQty = main.reduce((s: number, l: any) => s + Number(l.qty), 0), sup = main.reduce((s: number, l: any) => s + Number(l.supplied), 0)
       const rate = (from: string, to?: string) => { const r = mv.filter((x: any) => x.date >= from && (!to || x.date < to)); const nk = r.filter((x: any) => x.type === 'NK').reduce((s: number, x: any) => s + Number(x.qty), 0); const xh = r.filter((x: any) => x.type === 'XH').reduce((s: number, x: any) => s + Number(x.qty), 0); return nk ? (xh / nk) * 100 : null }
       const today = dayjs().format('YYYY-MM-DD')
       const slow = pl.filter((l: any) => l.need_date && l.need_date < today && Number(l.supplied) < Number(l.qty))
@@ -46,8 +44,8 @@ export default function Dashboard() {
       const tag = (kind: string) => (x: any) => ({ ...x, kind })
       const all = [...sv.map(tag('stock')), ...av.map(tag('asset')), ...cv.map(tag('cash'))]
       setD({
-        supplyPct: poQty ? (sup / poQty) * 100 : null, rateNow: rate(m0), ratePrev: rate(pm0, m0),
-        pending: all.filter((x) => x.status === 'pending'), rejected: all.filter((x) => x.status === 'draft' && x.created_by === uid),
+        supplyPct: sumSupply(main).pct, rateNow: rate(m0), ratePrev: rate(pm0, m0),
+        drafts: all.sort((a, b) => a.date.localeCompare(b.date)),
         assetsN: assets.length, assetsVal: assets.reduce((s: number, a: any) => s + Number(a.original_value), 0), broken: assets.filter((a: any) => ['HONG', 'MAT'].includes(a.status)).length,
         balance: Number(bal[0]?.balance || 0), slow,
       })
@@ -58,7 +56,6 @@ export default function Dashboard() {
   if (!d) return <Card loading />
   const link = (x: any) => (x.kind === 'stock' ? '/stock/' : x.kind === 'asset' ? '/assets/vouchers/' : '/cash/') + x.id
   const label = (x: any) => (x.kind === 'stock' ? STOCK_TYPES[x.type].short : x.kind === 'asset' ? ASSET_TYPES[x.type].label : CASH_TYPES[x.type]?.label ?? 'Phiếu quỹ')
-  const myPending = approver ? d.pending : d.pending.filter((x: any) => x.created_by === session!.user.id)
   return (
     <div>
       <BackupReminder />
@@ -69,7 +66,8 @@ export default function Dashboard() {
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>{staleN(prog.data)} vị trí quá 7 ngày chưa cập nhật</Typography.Text></Card></Col>
         <Col xs={12} md={8} xl={4}><Card size="small" hoverable onClick={() => nav('/reports/return-cancel')}><Statistic title="Tỷ lệ hủy tháng này" value={fmtPct(d.rateNow)} />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>Tháng trước: {fmtPct(d.ratePrev)}</Typography.Text></Card></Col>
-        <Col xs={12} md={8} xl={4}><Card size="small"><Statistic title={approver ? 'Phiếu chờ xử lý' : 'Phiếu của tôi chờ xử lý'} value={myPending.length} /></Card></Col>
+        <Col xs={12} md={8} xl={4}><Card size="small" hoverable onClick={() => document.getElementById('drafts')?.scrollIntoView({ behavior: 'smooth' })}><Statistic title="Phiếu Nháp chưa ghi sổ" value={d.drafts.length} styles={{ content: { color: d.drafts.length ? '#d46b08' : undefined } }} />
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>Chưa tính vào sổ, báo cáo</Typography.Text></Card></Col>
         {seeCash && <Col xs={12} md={8} xl={4}><Card size="small" hoverable onClick={() => nav('/reports/cash')}><Statistic title="Tồn quỹ hiện tại" value={fmtMoney(d.balance)} suffix="đ" /></Card></Col>}
         <Col xs={12} md={8} xl={4}><Card size="small" hoverable onClick={() => nav('/assets')}><Statistic title="CCDC / tài sản ở dự án" value={d.assetsN} suffix="thẻ" />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>{fmtMoney(d.assetsVal)} đ · {d.broken} hỏng / mất</Typography.Text></Card></Col>
@@ -87,11 +85,11 @@ export default function Dashboard() {
           </Card>
         </Col>
         <Col xs={24} lg={12}>
-          <Card size="small" title="Việc cần làm">
-            <List size="small" dataSource={[...(approver ? d.pending : []), ...d.rejected]} locale={{ emptyText: 'Không có việc tồn' }} renderItem={(x: any) => (
+          <Card size="small" id="drafts" title="Phiếu Nháp chưa ghi sổ">
+            <List size="small" dataSource={d.drafts} pagination={d.drafts.length > 8 && { pageSize: 8, size: 'small' }} locale={{ emptyText: 'Không còn phiếu Nháp' }} renderItem={(x: any) => (
               <List.Item onClick={() => nav(link(x))} style={{ cursor: 'pointer' }}>
-                <span>{label(x)} {x.no} · {fmtDate(x.date)}</span>
-                {x.status === 'pending' ? <StatusTag status="pending" /> : <Typography.Text type="danger">Bị trả lại: {x.reject_reason}</Typography.Text>}
+                <span>{label(x)} {x.no} · {fmtDate(x.date)} · {userName(x.created_by)}</span>
+                <StatusTag status={x.status} />
               </List.Item>)} />
           </Card>
         </Col>

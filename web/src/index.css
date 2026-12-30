@@ -42,3 +42,14 @@ body { background: #f5f6f8; font-family: -apple-system, 'Segoe UI', Roboto, Aria
 .voucher-form .ant-form-item { margin-bottom: 10px; }
 /* v3.2: bảng tích sẵn mọi dòng (Sao lưu) – nền dòng tích nhạt để đọc được chữ */
 .soft-select .ant-table-tbody > tr.ant-table-row-selected > td { background: #f2f8f4 !important; }
+/* ---- v3.4: dòng phiếu dạng thẻ trên điện thoại ---- */
+.line-card { border: 1px solid #d5ddd7; border-radius: 8px; padding: 8px 10px 10px; margin-bottom: 8px; background: #fff; }
+.line-card-head { display: flex; justify-content: space-between; align-items: center; min-height: 28px; }
+.line-card-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.line-card-body > div { grid-column: span 2; min-width: 0; } .line-card-body > .half { grid-column: span 1; }
+.line-card-label { font-size: 12px; color: #5b665e; margin-bottom: 2px; }
+.line-card-body .ant-select, .line-card-body .ant-input-number, .line-card-body .ant-picker, .line-card-body .ant-input { width: 100% !important; min-width: 0 !important; }
+.line-card-body .ant-tag { white-space: normal; }
+.line-foot { display: flex; gap: 8px; } .line-foot .ant-btn { flex: 1; height: 40px; }
+.line-foot { margin-top: 8px; }
+@media (max-width: 991px) { .key-help { display: none !important; } }

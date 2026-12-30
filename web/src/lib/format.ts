@@ -10,9 +10,19 @@ export const fmtDateTime = (d: any) => (d ? dayjs(d).format('DD/MM/YYYY HH:mm') 
 export const fmtPct = (n: any) => (n === null || n === undefined || isNaN(n) ? '—' : qtyFmt.format(Math.round(Number(n) * 10) / 10) + '%')
 export const toISO = (d: any) => (d ? dayjs(d).format('YYYY-MM-DD') : null)
 
-// Ô nhập số: dấu chấm nghìn
-export const numFormatter = (v: any) => (v === undefined || v === null || v === '' ? '' : String(v).replace(/\B(?=(\d{3})+(?!\d))/g, '.'))
-export const numParser = (v: any) => (v ? v.replace(/\./g, '').replace(',', '.') : '') as any
+/**
+ * Đọc số gõ tay / dán từ Excel theo kiểu Việt Nam (v3.4 – một nơi, ô nhập và nhập Excel dùng chung):
+ *   12,5 → 12.5 · 12.5 → 12.5 · 1.200 → 1200 · 1.200,5 → 1200.5 · 1.250.000 → 1250000. Không phải số → null.
+ */
+export function parseNum(v: any): number | null {
+  if (typeof v === 'number') return isFinite(v) ? v : null
+  let s = v === null || v === undefined ? '' : String(v).replace(/\s/g, '')
+  if (!s) return null
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.')            // có dấu phẩy: phẩy là thập phân, chấm là nghìn
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '')        // 1.250.000
+  const n = Number(s)
+  return isNaN(n) ? null : n
+}
 
 // Đọc số tiền bằng chữ (dùng cho phiếu thu / chi)
 const DIGITS = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín']

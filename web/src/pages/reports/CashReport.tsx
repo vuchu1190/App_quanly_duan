@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { App as AntApp, DatePicker, Table, Tabs } from 'antd'
 import dayjs from 'dayjs'
 import { cashSigned } from '../../lib/constants'
+import { byCashOrder } from '../../lib/cash'
 import { ReportKeys } from '../../hotkeys'
 import { useApp, useLookups, useYearRange } from '../../context'
 import { ExcelButton, NoProject, PageHeader, DataTable } from '../../components'
@@ -21,8 +22,8 @@ export default function CashReport() {
 
   useEffect(() => {
     if (!projectId) return
-    fetchAll(() => sb.from('cash_vouchers').select('*').eq('project_id', projectId).eq('status', 'posted').lte('date', to).order('date').order('no'))
-      .then(setRows).catch((e) => message.error(e.message))
+    fetchAll(() => sb.from('cash_vouchers').select('*').eq('project_id', projectId).eq('status', 'posted').lte('date', to).order('date').order('no').order('id'))
+      .then((r) => setRows(r.sort(byCashOrder))).catch((e) => message.error(e.message))
   }, [projectId, to])
 
   const book = useMemo(() => {

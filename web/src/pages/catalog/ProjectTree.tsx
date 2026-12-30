@@ -4,11 +4,11 @@ import { Alert, App as AntApp, Button, Checkbox, Col, DatePicker, Form, Input, I
 import { CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useApp, useLookups } from '../../context'
-import { NoProject, PageHeader, ZoneSelect } from '../../components'
+import { NoProject, NumInput, PageHeader, ZoneSelect } from '../../components'
 import { ImportButton } from '../../importui'
 import { EscHint, HotkeyBar, enterToNext, focusFirst, useConfirmLeave, useEscape } from '../../hotkeys'
 import { useImports } from '../../imports'
-import { numFormatter, numParser, toISO, fmtQty } from '../../lib/format'
+import { toISO, fmtQty } from '../../lib/format'
 import { norm } from '../../lib/importer'
 import type { Checked } from '../../lib/importer'
 import { levelName } from '../../lib/tree'
@@ -171,7 +171,7 @@ export default function ProjectTree() {
                   <Row gutter={8}><Col span={12}><Form.Item name="start_date" label="Ngày bắt đầu"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>
                     <Col span={12}><Form.Item name="end_date" label="Ngày kết thúc"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col></Row>
                   <Form.Item name="cash_limit" label="Hạn mức phiếu chi (vượt thì cần Chỉ huy trưởng duyệt)" rules={[{ required: true }]}>
-                    <InputNumber style={{ width: '100%' }} formatter={numFormatter} parser={numParser} addonAfter="đ" min={0} /></Form.Item>
+                    <NumInput money style={{ width: '100%' }} addonAfter="đ" min={0} /></Form.Item>
                   {sel.id && <Form.Item name="active" label="Đang dùng" valuePropName="checked"><Switch /></Form.Item>}
                 </>}
                 {sel.type === 'zone' && <>
@@ -184,7 +184,7 @@ export default function ProjectTree() {
                   <Row gutter={8}><Col span={8}><Form.Item name="code" label="Mã" rules={[{ required: true }]} extra="Đặt giống nhau ở mọi tầng để lọc xuyên tầng"><Input placeholder="SWC" /></Form.Item></Col>
                     <Col span={16}><Form.Item name="name" label="Tên" rules={[{ required: true }]}><Input placeholder="Sàn WC" /></Form.Item></Col></Row>
                   <Row gutter={8}><Col span={8}><Form.Item name="unit" label="Đơn vị"><Input /></Form.Item></Col>
-                    <Col span={8}><Form.Item name="design_qty" label="KL thiết kế"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item></Col>
+                    <Col span={8}><Form.Item name="design_qty" label="KL thiết kế"><NumInput style={{ width: '100%' }} min={0} /></Form.Item></Col>
                     <Col span={8}><Form.Item name="sort" label="Thứ tự"><InputNumber style={{ width: '100%' }} /></Form.Item></Col></Row>
                 </>}
               </Form>

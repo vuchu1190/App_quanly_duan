@@ -40,9 +40,24 @@ export function useHotkeys(map: Partial<Record<HotKey, (() => void) | null | und
 
 export type KeyAction = { k: HotKey; run?: (() => void) | null | false; label?: ReactNode; disabled?: boolean; hint?: string; primary?: boolean; danger?: boolean; loading?: boolean }
 
+/**
+ * v3.4 Chống bấm trùng: đang chạy thì các lần bấm sau bị bỏ qua (F3 hai lần liền chỉ ra 1 phiếu).
+ * Nhả khóa trễ 0,5 giây để màn hình kịp chuyển sang phiếu vừa ghi.
+ */
+export function useSingleFlight() {
+  const running = useRef(false)
+  return async (fn: () => any) => {
+    if (running.current) return
+    running.current = true
+    try { await fn() } finally { setTimeout(() => { running.current = false }, 500) }
+  }
+}
+
 /** Thanh nút có ghi phím tắt, đồng thời gắn luôn phím. Nút nào không dùng thì disabled (vẫn hiện để người dùng nhớ phím). */
 export function HotkeyBar({ actions, extra }: { actions: (KeyAction | false | null | undefined)[]; extra?: ReactNode }) {
-  const list = actions.filter(Boolean) as KeyAction[]
+  const once = useSingleFlight()
+  // F3 Ghi: khóa trong lúc đang ghi (phím và nút dùng chung một khóa)
+  const list = (actions.filter(Boolean) as KeyAction[]).map((a) => (a.k === 'F3' && a.run ? { ...a, run: () => { const fn = a.run as () => any; if (!a.loading) once(fn) } } : a))
   useHotkeys(Object.fromEntries(list.map((a) => [a.k, !a.disabled && a.run ? a.run : null])))
   return (
     <div className="hotkey-bar no-print">
@@ -121,7 +136,7 @@ const fields = (box: HTMLElement) => Array.from(box.querySelectorAll<HTMLInputEl
 export const focusField = (el: HTMLInputElement) => { el.focus(); if (!el.readOnly) el.select() }
 /** Sau khi thêm dòng: đưa con trỏ vào ô đầu của dòng cuối bảng nằm trong box */
 export const focusLastRow = (box: HTMLElement, tableSelector = '.lines-table') => setTimeout(() => {
-  const rows = box.querySelectorAll(`${tableSelector} tbody tr.ant-table-row`)
+  const rows = box.querySelectorAll(`${tableSelector} tbody tr.ant-table-row, ${tableSelector} .line-card`)
   const last = rows[rows.length - 1] as HTMLElement | undefined
   const f = last && fields(last)[0]
   if (f) focusField(f)

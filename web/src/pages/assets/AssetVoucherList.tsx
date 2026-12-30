@@ -9,7 +9,7 @@ import { BulkEditModal, BulkSubmit, useBulkDelete } from '../../importui'
 import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../../hotkeys'
 import { ASSET_TYPES, STATUS } from '../../lib/constants'
 import { fmtDate, fmtDateTime, toISO } from '../../lib/format'
-import { sb, q } from '../../lib/supabase'
+import { sb, fetchAll } from '../../lib/supabase'
 import { assetDeleteOptions, assetLinesForSave, holderOptions } from '../../lib/asset'
 
 export default function AssetVoucherList() {
@@ -29,9 +29,11 @@ export default function AssetVoucherList() {
 
   useEffect(() => {
     if (!projectId) return
-    let qq = sb.from('asset_vouchers').select('*, asset_voucher_lines(id)').eq('project_id', projectId).order('date', { ascending: false }).order('no', { ascending: false })
-    if (range?.[0]) qq = qq.gte('date', toISO(range[0])).lte('date', toISO(range[1]))
-    q(qq).then(setRows).catch((e) => message.error(e.message))
+    fetchAll(() => {
+      let qq = sb.from('asset_vouchers').select('*, asset_voucher_lines(id)').eq('project_id', projectId).order('date', { ascending: false }).order('no', { ascending: false }).order('id')
+      if (range?.[0]) qq = qq.gte('date', toISO(range[0])).lte('date', toISO(range[1]))
+      return qq
+    }).then(setRows).catch((e) => message.error(e.message))
   }, [projectId, range, tick])
 
   const pname = (id: string) => allProjects.find((p) => p.id === id)?.name

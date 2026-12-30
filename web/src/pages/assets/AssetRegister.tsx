@@ -2,16 +2,16 @@
 // giao cho người giữ bằng Phiếu bàn giao. Thẻ ở Tổng kho (không thuộc dự án) hiện chung với thẻ của dự án đang chọn.
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { App as AntApp, Button, Descriptions, Drawer, Input, InputNumber, Modal, Segmented, Select, Space, Table, Tabs, Timeline, Typography } from 'antd'
+import { App as AntApp, Button, Descriptions, Drawer, Input, Modal, Segmented, Select, Space, Table, Tabs, Timeline, Typography } from 'antd'
 import { useApp, useLookups } from '../../context'
-import { ExcelButton, NoProject, PageHeader, StatusTag, Thumbs, DataTable } from '../../components'
+import { ExcelButton, NoProject, NumInput, PageHeader, StatusTag, Thumbs, DataTable } from '../../components'
 import { ImportButton } from '../../importui'
 import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../../hotkeys'
 import { useImports } from '../../imports'
 import { ASSET_KINDS, ASSET_STATUS, ASSET_TYPES } from '../../lib/constants'
-import { fmtDate, fmtDateTime, fmtMoney, fmtQty, numFormatter, numParser } from '../../lib/format'
+import { fmtDate, fmtDateTime, fmtMoney, fmtQty } from '../../lib/format'
 import { assetValue } from '../../lib/asset'
-import { rpc, sb, q } from '../../lib/supabase'
+import { rpc, sb, q, fetchAll } from '../../lib/supabase'
 
 export default function AssetRegister() {
   const { projectId, project, perm } = useApp()
@@ -32,8 +32,8 @@ export default function AssetRegister() {
   const [keys, setKeys] = useState<any[]>([])
   const [card, setCard] = useState<any>(null)
 
-  const load = () => projectId && q(sb.from('assets').select('*')
-    .or(`project_id.eq.${projectId},transit_to_project_id.eq.${projectId},project_id.is.null`).order('code'))
+  const load = () => projectId && fetchAll(() => sb.from('assets').select('*')
+    .or(`project_id.eq.${projectId},transit_to_project_id.eq.${projectId},project_id.is.null`).order('code').order('id'))
     .then((r: any[]) => setRows(r.map((a) => ({ ...a, val: assetValue(a) })))).catch((e) => message.error(e.message))
   useEffect(() => { load() }, [projectId])
 
@@ -190,7 +190,7 @@ function ResidualModal({ asset, onClose }: { asset: any; onClose: (ok?: boolean)
       try { await rpc('update_residual', { p_asset: asset.id, p_value: val, p_note: note || null }); message.success('Đã cập nhật'); onClose(true) } catch (e: any) { message.error(e.message) }
     }}>
       <p>Thẻ này chưa có thời gian phân bổ nên app không tự tính; nhập số theo sổ kế toán.</p>
-      <InputNumber style={{ width: '100%' }} value={val} onChange={(v) => setVal(Number(v))} formatter={numFormatter} parser={numParser} min={0} addonAfter="đ" />
+      <NumInput money style={{ width: '100%' }} value={val} onChange={(v) => setVal(Number(v))} min={0} addonAfter="đ" />
       <Input style={{ marginTop: 8 }} placeholder="Ghi chú (ví dụ: theo sổ quý 4/2026)" value={note} onChange={(e) => setNote(e.target.value)} />
     </Modal>
   )

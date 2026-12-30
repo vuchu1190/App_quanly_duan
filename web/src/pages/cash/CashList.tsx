@@ -10,7 +10,7 @@ import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, editUrl, useRowKeys } from '../
 import { useImports } from '../../imports'
 import { STATUS, CASH_TYPES, cashSigned } from '../../lib/constants'
 import { fmtDate, fmtMoney, toISO } from '../../lib/format'
-import { sb, q } from '../../lib/supabase'
+import { sb, fetchAll } from '../../lib/supabase'
 import { cashDeleteOptions, expenseTree } from '../../lib/cash'
 
 export default function CashList() {
@@ -33,12 +33,14 @@ export default function CashList() {
 
   useEffect(() => {
     if (!projectId) return
-    let qq = sb.from('cash_vouchers').select('*').eq('project_id', projectId).order('date', { ascending: false }).order('no', { ascending: false })
-    if (range?.[0]) qq = qq.gte('date', toISO(range[0])).lte('date', toISO(range[1]))
-    q(qq).then(setRows).catch((e) => message.error(e.message))
+    fetchAll(() => {
+      let qq = sb.from('cash_vouchers').select('*').eq('project_id', projectId).order('date', { ascending: false }).order('no', { ascending: false }).order('id')
+      if (range?.[0]) qq = qq.gte('date', toISO(range[0])).lte('date', toISO(range[1]))
+      return qq
+    }).then(setRows).catch((e) => message.error(e.message))
     // Tồn quỹ đến cuối năm đang chọn (năm hiện tại: đến hôm nay) – cộng dồn từ phiếu đầu tiên, gồm số dư đầu kỳ
-    q(sb.from('cash_vouchers').select('type, amount').eq('project_id', projectId).eq('status', 'posted').lte('date', `${year}-12-31`))
-      .then((r: any[]) => setBalance(r.reduce((s, x) => s + cashSigned(x), 0)))
+    fetchAll(() => sb.from('cash_vouchers').select('id, type, amount').eq('project_id', projectId).eq('status', 'posted').lte('date', `${year}-12-31`).order('id'))
+      .then((r: any[]) => setBalance(r.reduce((s, x) => s + cashSigned(x), 0))).catch((e) => message.error(e.message))
   }, [projectId, range, tick, year])
 
   const catName = (id: string) => expenseCats.find((c) => c.id === id)?.name

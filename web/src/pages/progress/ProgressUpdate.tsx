@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { App as AntApp, Button, Card, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Progress, Space, Typography } from 'antd'
+import { App as AntApp, Button, Card, DatePicker, Form, Input, Modal, Popconfirm, Progress, Space, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { outsideYear, useApp, useLookups, yearDefaultDate } from '../../context'
-import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, focusFirst, useRowKeys } from '../../hotkeys'
-import { DataTable, ImageField, NoProject, PageHeader, Thumbs, WiPicker, ZoneSelect } from '../../components'
-import { fmtDate, fmtDateTime, fmtPct, fmtQty, numFormatter, numParser, toISO } from '../../lib/format'
+import { HotkeyBar, ROW_SELECTED_BG, RowKeyHint, focusFirst, useRowKeys, useSingleFlight } from '../../hotkeys'
+import { DataTable, ImageField, NoProject, NumInput, PageHeader, Thumbs, WiPicker, ZoneSelect } from '../../components'
+import { fmtDate, fmtDateTime, fmtPct, fmtQty, toISO } from '../../lib/format'
 import { pctColor } from '../../lib/progress'
 import { fetchAll, q, sb } from '../../lib/supabase'
 
@@ -48,8 +48,11 @@ export default function ProgressUpdate() {
   const last = useMemo(() => rows.find((r) => r.work_item_id === wiId), [rows, wiId])
   const preview = hasDesign && qty !== undefined && qty !== null ? (Number(qty) / Number(wi.design_qty)) * 100 : null
 
-  const submit = async () => {
-    const v = await form.validateFields()
+  const once = useSingleFlight()
+  const submit = () => once(doSubmit)
+  const doSubmit = async () => {
+    let v: any
+    try { v = await form.validateFields() } catch { return }
     setBusy(true)
     try {
       await q(sb.from('progress_updates').insert({
@@ -72,7 +75,7 @@ export default function ProgressUpdate() {
       <HotkeyBar actions={[
         { k: 'F1', disabled: true, hint: 'Xem ngay trên bảng lịch sử (bấm ảnh để phóng to)' },
         { k: 'F2', run: canEditRow(sel) && (() => setEdit(sel)), hint: cht ? 'Sửa lần cập nhật đang chọn' : 'Thêm ảnh cho lần cập nhật của mình' },
-        { k: 'F3', run: maker && (() => form.submit()), primary: true, label: 'Gửi', loading: busy, hint: 'Gửi cập nhật tiến độ' },
+        { k: 'F3', run: maker && submit, primary: true, label: 'Gửi', loading: busy, hint: 'Gửi cập nhật tiến độ' },
         { k: 'F4', run: maker && newUpdate, hint: 'Xóa trắng ô nhập để cập nhật hạng mục khác' },
         { k: 'F5', run: () => setShowFilter((x) => !x) },
         { k: 'F8', run: cht && sel && (() => askDel(sel)), danger: true, hint: 'Xóa lần cập nhật đang chọn (cần tích Xóa ở Tiến độ)' },
@@ -92,10 +95,10 @@ export default function ProgressUpdate() {
               ? <Form.Item name="qty_done" label={`Khối lượng lũy kế đã làm xong (${wi.unit})`} rules={[{ required: true, message: 'Nhập khối lượng' },
                   { validator: (_, v) => (last?.qty_done !== null && last?.qty_done !== undefined && v < Number(last.qty_done) ? Promise.reject(new Error(`Nhỏ hơn lần trước (${fmtQty(last.qty_done)}). Đây là số lũy kế, không phải số làm thêm.`)) : Promise.resolve()), warningOnly: true }]}
                   extra={preview !== null ? <span style={{ color: pctColor(preview) }}>= {fmtPct(preview)}{preview > 100 ? ' (vượt KL thiết kế)' : ''}</span> : 'Số lũy kế từ đầu, không phải số làm thêm hôm nay'}>
-                  <InputNumber min={0} style={{ width: '100%' }} inputMode="decimal" formatter={numFormatter} parser={numParser} />
+                  <NumInput min={0} style={{ width: '100%' }} inputMode="decimal" />
                 </Form.Item>
               : <Form.Item name="pct" label="% hoàn thành lũy kế" rules={[{ required: true, message: 'Nhập %' }]}>
-                  <InputNumber min={0} max={100} style={{ width: '100%' }} inputMode="decimal" addonAfter="%" />
+                  <NumInput min={0} max={100} style={{ width: '100%' }} inputMode="decimal" addonAfter="%" />
                 </Form.Item>)}
             <Form.Item name="date" label="Ngày" rules={[{ required: true }]}>
               <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={(d) => d.isAfter(dayjs().endOf('day')) || outsideYear(year)(d)} />
@@ -153,8 +156,8 @@ function EditModal({ r, full, onClose }: { r: any; full: boolean; onClose: (ok?:
     <Modal open title={`${full ? 'Sửa' : 'Thêm ảnh'}: ${wi?.name || ''} ngày ${fmtDate(r.date)}`} onCancel={() => onClose(!full)} onOk={save} confirmLoading={busy} okText={full ? 'Lưu' : 'Xong'} cancelButtonProps={{ style: full ? undefined : { display: 'none' } }}>
       <Form form={form} layout="vertical" disabled={!full} initialValues={{ date: dayjs(r.date), qty_done: r.qty_done === null ? undefined : Number(r.qty_done), pct: Number(r.pct), note: r.note }}>
         {hasDesign
-          ? <Form.Item name="qty_done" label={`KL lũy kế (${wi?.unit})`} rules={[{ required: true }]}><InputNumber min={0} style={{ width: '100%' }} formatter={numFormatter} parser={numParser} /></Form.Item>
-          : <Form.Item name="pct" label="% hoàn thành" rules={[{ required: true }]}><InputNumber min={0} max={100} style={{ width: '100%' }} addonAfter="%" /></Form.Item>}
+          ? <Form.Item name="qty_done" label={`KL lũy kế (${wi?.unit})`} rules={[{ required: true }]}><NumInput min={0} style={{ width: '100%' }} /></Form.Item>
+          : <Form.Item name="pct" label="% hoàn thành" rules={[{ required: true }]}><NumInput min={0} max={100} style={{ width: '100%' }} addonAfter="%" /></Form.Item>}
         <Form.Item name="date" label="Ngày" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item>
         <Form.Item name="note" label="Ghi chú"><Input.TextArea rows={2} /></Form.Item>
       </Form>

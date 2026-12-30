@@ -1,22 +1,76 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { App as AntApp, Button, Divider, Form, Image, Input, Modal, Select, Space, Table, Tag, TreeSelect, Typography, Upload } from 'antd'
-import type { TableColumnType, TableProps } from 'antd'
+import { App as AntApp, Button, Divider, Form, Grid, Image, Input, InputNumber, Modal, Select, Space, Table, Tag, TreeSelect, Typography, Upload } from 'antd'
+import type { InputNumberProps, TableColumnType, TableProps } from 'antd'
 import { PlusOutlined, FileExcelOutlined, PrinterOutlined, UploadOutlined } from '@ant-design/icons'
 import { useApp, useLookups } from './context'
 import { sb, q, rpc } from './lib/supabase'
 import { STATUS, ITEM_KINDS, ITEM_CATS } from './lib/constants'
-import { fmtDateTime } from './lib/format'
+import { fmtDateTime, fmtMoney, fmtQty, parseNum } from './lib/format'
+import { stockPostWarnings } from './lib/stock'
 import { exportExcel } from './lib/excel'
 import type { XCol } from './lib/excel'
 import { signedUrls, uploadFile } from './lib/files'
 import { norm } from './lib/importer'
 import { cmp, levelName } from './lib/tree'
-import { useConfirmLeave } from './hotkeys'
+import { useConfirmLeave, useSingleFlight } from './hotkeys'
 
 export function StatusTag({ status, map = STATUS }: { status: string; map?: Record<string, { text: string; color: string }> }) {
   const s = map[status] || { text: status, color: 'default' }
   return <Tag color={s.color} style={status === 'cancelled' ? { textDecoration: 'line-through' } : undefined}>{s.text}</Tag>
+}
+
+/**
+ * Ô nhập số kiểu Việt Nam (v3.4) – MỌI ô khối lượng, số lượng, số tiền dùng ô này, không dùng thẳng InputNumber.
+ *  Khối lượng: gõ 12,5 hoặc 12.5 → 12,5 · gõ 1.200 → 1.200 (một nghìn hai trăm). Tối đa 2 số lẻ. Rời ô mới định dạng lại.
+ *  money: tiền đồng, dấu chấm luôn là nghìn, tự chèn dấu chấm khi đang gõ, làm tròn đồng.
+ */
+export function NumInput({ money, ...rest }: InputNumberProps<number> & { money?: boolean }) {
+  const fmt = money ? fmtMoney : fmtQty
+  return <InputNumber<number> inputMode="decimal" {...rest} precision={money ? 0 : 2}
+    formatter={(v, info) => {
+      if (!info?.userTyping) return fmt(v)
+      const s = info.input
+      return money && /^-?[\d.]+$/.test(s) ? s.replace(/\./g, '').replace(/\B(?=(\d{3})+$)/g, '.') : s
+    }}
+    parser={(s) => (parseNum(money ? (s ?? '').replace(/\./g, '') : s) ?? '') as any} />
+}
+
+/**
+ * Bảng dòng chi tiết của phiếu (v3.4). Máy tính: bảng như cũ. Điện thoại: mỗi dòng là một thẻ, không phải kéo ngang.
+ * Cột khai thêm cho điện thoại: mOrder (thứ tự trên thẻ), mHalf (nửa hàng), mTitle (nhãn riêng), mHide (ẩn). note: cảnh báo hiện dưới bảng, trên điện thoại nằm ngay trên nút Ghi. Cột '#' và cột nút xóa (key 'del') lên đầu thẻ.
+ */
+export type LineCol = { title: ReactNode; key?: string; dataIndex?: string; render?: (v: any, r: any, i: number) => ReactNode; mOrder?: number; mHalf?: boolean; mHide?: boolean; mTitle?: ReactNode | ((r: any) => ReactNode); [k: string]: any }
+export function LinesTable({ rows, cols, summary, note, mFoot }: { rows: any[]; cols: LineCol[]; summary?: () => ReactNode; note?: ReactNode; mFoot?: ReactNode }) {
+  const mobile = !Grid.useBreakpoint().lg
+  if (!mobile) return <><Table className="lines-table" rowKey="key" size="small" dataSource={rows} pagination={false} scroll={{ x: true }} summary={summary as any}
+    columns={cols.map(({ mOrder: _o, mHalf: _h, mHide: _x, mTitle: _t, ...c }) => c) as any} />{note}</>
+  const cell = (c: LineCol, r: any, i: number) => (c.render ? c.render(c.dataIndex ? r[c.dataIndex] : undefined, r, i) : c.dataIndex ? r[c.dataIndex] : null)
+  const body = cols.filter((c) => c.title !== '#' && c.key !== 'del' && !c.mHide).sort((a, b) => (a.mOrder ?? 50) - (b.mOrder ?? 50))
+  const del = cols.find((c) => c.key === 'del')
+  return (
+    <div className="lines-table">
+      {rows.map((r, i) => (
+        <div className="line-card" key={r.key}>
+          <div className="line-card-head"><b>Dòng {i + 1}</b>{del && cell(del, r, i)}</div>
+          <div className="line-card-body">
+            {body.map((c, j) => {
+              const x = cell(c, r, i)
+              if (x === null || x === undefined || x === '' || x === false) return null
+              const label = typeof c.mTitle === 'function' ? c.mTitle(r) : c.mTitle ?? c.title
+              return <div key={c.key ?? j} className={c.mHalf ? 'half' : undefined}>{label && <div className="line-card-label">{label}</div>}{x}</div>
+            })}
+          </div>
+        </div>
+      ))}
+      {note}
+      {mFoot}
+    </div>
+  )
+}
+/** Nút dưới các thẻ dòng trên điện thoại: Thêm dòng + Ghi (khỏi phải cuộn lên đầu) */
+export function LinesFoot({ onAdd, onSave, busy, saveLabel }: { onAdd: () => void; onSave: () => void; busy?: boolean; saveLabel: string }) {
+  return <div className="line-foot"><Button icon={<PlusOutlined />} onClick={onAdd}>Thêm dòng</Button><Button type="primary" loading={busy} onClick={onSave}>{saveLabel}</Button></div>
 }
 
 export function PageHeader({ title, sub, extra }: { title: ReactNode; sub?: ReactNode; extra?: ReactNode }) {
@@ -84,7 +138,9 @@ export function ItemModal({ record, kinds, onClose, quick, readOnly, canEdit }: 
     if (!words.length) return []
     return items.filter((i) => i.id !== rec?.id && words.every((w: string) => i.name.toLowerCase().includes(w))).slice(0, 5)
   }, [name, items, rec])
-  const save = async () => {
+  const once = useSingleFlight()
+  const save = () => once(doSave)
+  const doSave = async () => {
     let v: any
     try { v = await form.validateFields() } catch { return }
     if (v.kind !== 'VT') v.category = null
@@ -212,8 +268,10 @@ export function VoucherActions({ rpcName, record, module, onDone, printUrl, edit
 }) {
   // v2.6: bỏ nút Bỏ ghi sổ / Hủy phiếu – sửa phiếu đã ghi sổ bằng F2, đưa về Nháp bằng nút chọn Nháp rồi F3.
   const { perm, isAdmin } = useApp()
-  const { message } = AntApp.useApp()
+  const { itemLabel } = useLookups()
+  const { message, modal } = AntApp.useApp()
   const [busy, setBusy] = useState(false)
+  const once = useSingleFlight()
   const st = record?.status || 'draft'
   const maker = isAdmin || perm(module, 'edit')   // 'system' = số dư đầu kỳ
   const post = async () => {
@@ -221,10 +279,17 @@ export function VoucherActions({ rpcName, record, module, onDone, printUrl, edit
     try { await rpc(rpcName, { p_id: record.id, p_action: 'submit', p_reason: null }); message.success('Đã ghi sổ'); onDone() }
     catch (e: any) { message.error(e.message) } finally { setBusy(false) }
   }
+  // v3.4: ghi sổ phiếu kho Nháp cũng cảnh báo tồn âm như khi ghi trong form
+  const askPost = async () => {
+    const warns = rpcName === 'stock_action' ? await stockPostWarnings([record], itemLabel).catch(() => []) : []
+    if (!warns.length) return post()
+    modal.confirm({ title: 'Ghi sổ sẽ làm tồn kho bị âm', width: 560, okText: 'Vẫn ghi sổ', cancelText: 'Xem lại', onOk: post,
+      content: <ul style={{ paddingLeft: 18, margin: 0 }}>{warns.map((x) => <li key={x}>{x}</li>)}</ul> })
+  }
   if (!record?.id) return null
   return (
     <Space wrap>
-      {st === 'draft' && maker && !editing && <Button type="primary" loading={busy} onClick={post}>Ghi sổ</Button>}
+      {st === 'draft' && maker && !editing && <Button type="primary" loading={busy} onClick={() => once(askPost)}>Ghi sổ</Button>}
       {printUrl && st !== 'cancelled' && !editing && <Button icon={<PrinterOutlined />} onClick={() => window.open(printUrl, '_blank')}>In</Button>}
     </Space>
   )

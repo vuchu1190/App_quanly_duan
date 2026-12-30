@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { App as AntApp, AutoComplete, Col, DatePicker, Form, Input, InputNumber, Row, TreeSelect, Typography } from 'antd'
+import { App as AntApp, AutoComplete, Col, DatePicker, Form, Input, Row, TreeSelect, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { outsideYear, useApp, useLookups, yearDefaultDate } from '../../context'
-import { AuditFooter, ImageField, PageHeader, StatusTag, VoucherActions, WiPicker, useMonthLocked } from '../../components'
+import { AuditFooter, ImageField, NumInput, PageHeader, StatusTag, VoucherActions, WiPicker, useMonthLocked } from '../../components'
 import { CASH_SOURCES, CASH_TYPES, cashSigned } from '../../lib/constants'
-import { fmtMoney, moneyToWords, numFormatter, numParser, toISO } from '../../lib/format'
+import { fmtMoney, moneyToWords, toISO } from '../../lib/format'
 import { rpc, sb, q } from '../../lib/supabase'
 import { VoucherFormKeys, enterToNext, useEditMode } from '../../hotkeys'
 import { useBulkDelete } from '../../importui'
@@ -37,6 +37,7 @@ export default function CashForm() {
     const x = await q(sb.from('cash_vouchers').select('*').eq('id', id).single())
     setV(x); setType(x.type); form.setFieldsValue({ ...x, date: dayjs(x.date) })
     if (em.takeAutoEdit() && x.status !== 'cancelled' && (x.type === 'DK' ? isAdmin || perm('system', 'edit') : perm('cash', 'edit'))) { setPostMode(x.status === 'posted'); em.startEdit() }
+    return x
   }
   useEffect(() => { load().catch((e) => message.error(e.message)) }, [id, projectId])
 
@@ -47,11 +48,12 @@ export default function CashForm() {
   const canEdit = !!v && v.status !== 'cancelled' && canEditPerm && !locked
   const editHint = !canEditPerm ? (isDK ? 'Số dư đầu kỳ cần quyền Sửa ở Hệ thống' : 'Cần quyền Sửa ở Quỹ tiền mặt') : v?.status === 'cancelled' ? 'Phiếu đã hủy không sửa được' : locked ? 'Tháng của phiếu đã khóa sổ' : ''
   const editable = em.editing && canEditPerm
-  const startEdit = () => { setPostMode(v?.status === 'posted'); em.startEdit() }
+  // Nạp lại trước khi sửa: thấy đúng nội dung mới nhất nếu người khác vừa sửa (v3.4)
+  const startEdit = async () => { try { const x = await load(); if (!x || x.status === 'cancelled') return; setPostMode(x.status === 'posted'); em.startEdit() } catch (e: any) { message.error(e.message) } }
 
   // v2.6: lưu + ghi sổ / để Nháp trong một lần (voucher_save); phiếu đã ghi sổ sửa thẳng, lỗi thì giữ nguyên phiếu cũ
   const doSave = async (h: any) => {
-    const row = { ...h, date: toISO(h.date), type, project_id: projectId, zone_id: h.zone_id ?? null, work_item_id: h.work_item_id ?? null,
+    const row = { ...h, date: toISO(h.date), type, project_id: v?.project_id ?? projectId, updated_at: v?.updated_at, zone_id: h.zone_id ?? null, work_item_id: h.work_item_id ?? null,
       source: type === 'PT' ? h.source : null, expense_category_id: type === 'PC' ? h.expense_category_id : null }
     setBusy(true)
     try {
@@ -101,7 +103,7 @@ export default function CashForm() {
             : <Col xs={24} md={8}><Form.Item name="expense_category_id" label="Danh mục chi phí" rules={[{ required: true }]}><TreeSelect treeData={tree} treeDefaultExpandAll showSearch treeNodeFilterProp="title" /></Form.Item></Col>}
           <Col xs={24}><Form.Item name="reason" label="Lý do" rules={[{ required: true }]}><Input /></Form.Item></Col>
           <Col xs={24} md={8}><Form.Item name="amount" label={isDK ? 'Số dư (âm được)' : 'Số tiền'} rules={[{ required: true }]} extra={amount ? <Typography.Text italic>{(amount < 0 ? 'Âm ' : '') + moneyToWords(Math.abs(amount))}</Typography.Text> : null}>
-            <InputNumber style={{ width: '100%' }} min={isDK ? undefined : 1} formatter={numFormatter} parser={numParser} addonAfter="đ" /></Form.Item></Col>
+            <NumInput money style={{ width: '100%' }} min={isDK ? undefined : 1} addonAfter="đ" /></Form.Item></Col>
           <Form.Item name="zone_id" hidden><Input /></Form.Item>
           {!isDK && <Col xs={24} md={16}><Form.Item name="work_item_id" label="Vị trí – Hạng mục (không bắt buộc)"><WiPicker style={{ width: '100%' }} onChange={(w, wi) => form.setFieldsValue({ work_item_id: w, zone_id: wi?.zone_id })} /></Form.Item></Col>}
           <Col xs={24}><Form.Item name="images" label={type === 'PC' ? 'Ảnh chứng từ (hóa đơn, biên nhận; đính sau cũng được)' : 'Ảnh chứng từ'}><ImageField folder={projectId!} disabled={!editable} appendTo={v && v.status !== 'cancelled' ? { table: 'cash_vouchers', id: v.id } : undefined} /></Form.Item></Col>

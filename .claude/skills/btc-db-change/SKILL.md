@@ -12,7 +12,7 @@ description: Dùng khi sửa cơ sở dữ liệu app Ban Thi công (BTC): thêm
 - Ghi lại: bảng nào bị ảnh hưởng, vai trò nào đang được quyền gì, có dữ liệu cũ cần chuyển không.
 
 ## 2. Tạo file migration mới
-- Tên: số tiếp theo + mô tả ngắn, ví dụ `005_po_due_date.sql`. **Không sửa file migration cũ.**
+- Tên: số tiếp theo + mô tả ngắn, ví dụ `021_ten_ngan.sql`. **Không sửa file migration cũ.**
 - Đầu file comment tiếng Việt: mục đích, ảnh hưởng dữ liệu cũ, và **SQL quay lại** (rollback) nếu lỗi.
 
 ## 3. Checklist bảng / cột mới
@@ -20,12 +20,12 @@ description: Dùng khi sửa cơ sở dữ liệu app Ban Thi công (BTC): thêm
 - Truy vết: `created_by, created_at, updated_by, updated_at` như bảng `projects`.
 - Gắn `project_id` nếu là dữ liệu theo dự án.
 - Nhật ký: tạo trigger `t_log` gọi `log_change()` cho bảng mới (giống vòng lặp ở 001).
-- Bật RLS + policy dùng `has_role(project_id, array[...])`, `in_project()`, `is_admin()`. Ai xem / tạo / sửa phải khớp đề xuất đã duyệt.
+- Bật RLS + policy dùng `has_perm(project_id, 'phân hệ', 'view' | 'edit' | 'delete')`, `in_project()`, `is_admin()` (vai trò `has_role` đã bỏ từ v2.3). Ai xem / tạo / sửa phải khớp đề xuất đã duyệt.
 - Phiếu có trạng thái: đổi trạng thái chỉ qua hàm `*_action()`; kiểm tra khóa sổ tháng như các bảng phiếu đang có.
-- Không cho xóa cứng dữ liệu nghiệp vụ; dùng trạng thái hủy / `active = false`.
+- Xóa dữ liệu theo HUONG_DAN mục 4 (chưa phát sinh thì xóa được, tháng khóa sổ không xóa, Nhật ký giữ nội dung); không thêm công tắc Ngừng dùng.
 
 ## 4. Kiểm thử (bắt buộc)
-- Thêm file migration mới vào danh sách `readFileSync` trong `supabase/test/run.mjs` (hiện chỉ nạp 001 và 004).
+- Thêm file migration mới vào danh sách `readFileSync` trong `supabase/test/run.mjs` (nối tiếp file cuối cùng; các file nạp ở nhiều chỗ, đúng thứ tự số).
 - Viết thêm ca kiểm tra bằng `ok(...)` cho trường hợp đúng và `throws(...)` cho: sai quyền, số âm, tồn âm, phiếu đã ghi sổ bị sửa, tháng đã khóa (cái nào liên quan).
 - Chạy `cd supabase/test && npm test`; tất cả phải ✓.
 
