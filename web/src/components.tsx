@@ -126,7 +126,7 @@ export function ItemSelect({ value, onChange, kinds = ['VT'], disabled, style, o
 
 // Form vật tư / CCDC / tài sản (popup tạo nhanh dùng chung)
 export function ItemModal({ record, kinds, onClose, quick, readOnly, canEdit, name: initName }: { record?: any; name?: string; kinds?: string[]; onClose: (saved?: any) => void; quick?: boolean; readOnly?: boolean; canEdit?: boolean }) {
-  const { units, items, reload } = useLookups()
+  const { units, items, put } = useLookups()
   const { message } = AntApp.useApp()
   const [form] = Form.useForm()
   const [saving, setSaving] = useState(false)
@@ -153,7 +153,7 @@ export function ItemModal({ record, kinds, onClose, quick, readOnly, canEdit, na
       const saved = rec?.id
         ? await q(sb.from('items').update(v).eq('id', rec.id).select().single())
         : await q(sb.from('items').insert(v).select().single())
-      await reload(); message.success('Đã ghi')
+      put('items', saved); message.success('Đã ghi')
       if (quick) onClose(saved)
       else { setRec(saved); form.setFieldsValue(saved); setEditing(false); setDirty(false) }
     } catch (e: any) { message.error(e.message) } finally { setSaving(false) }
@@ -326,6 +326,7 @@ export function ZoneSelect({ value, onChange, disabled, style, placeholder = 'V�
 
 // Chọn hạng mục bằng một ô: gõ "san wc t06" → Sàn WC · Tháp 1 › Tầng 06 › Căn 06-01 › Nhà WC 1.
 // onChange trả về cả hạng mục để nơi gọi ghi zone_id = wi.zone_id.
+// Bề rộng danh sách: điện thoại bằng ô chọn, máy tính 460. Không để false: khi đó antd vẽ hết mọi dòng (CT-04 có 2.937 hạng mục) mỗi lần mở.
 export function WiPicker({ value, onChange, disabled, style, placeholder = 'Gõ tên hạng mục, mã tầng, căn…' }: {
   value?: string; onChange?: (wiId?: string, wi?: any) => void; disabled?: boolean; style?: any; placeholder?: string
 }) {
@@ -339,9 +340,9 @@ export function WiPicker({ value, onChange, disabled, style, placeholder = 'Gõ 
     const path = tree.path(w.zone_id)
     return { value: w.id, label: `${w.name} · ${path}`, name: w.name, path, search: norm(`${w.code} ${w.name} ${path} ${tree.codePath(w.zone_id).replace(/\./g, ' ')}`) }
   }), [workItems, tree, value])
-  return <><Select open={pop} onOpenChange={setPop} showSearch allowClear value={value} disabled={disabled} style={{ minWidth: 260, ...style }} placeholder={placeholder} options={recent.first(opts)} popupMatchSelectWidth={false}
+  return <><Select open={pop} onOpenChange={setPop} showSearch allowClear value={value} disabled={disabled} style={{ minWidth: 260, ...style }} placeholder={placeholder} options={recent.first(opts)} popupMatchSelectWidth={window.innerWidth < 992 || 460}
     filterOption={(input, o: any) => norm(input).split(' ').every((t) => o.search.includes(t))}
-    optionRender={(o: any) => <div>{recent.isRecent(o.value) && <RecentMark />}<b>{o.data.name}</b><div style={{ fontSize: 12, color: '#595959' }}>{o.data.path}</div></div>}
+    optionRender={(o: any) => <div>{recent.isRecent(o.value) && <RecentMark />}<b>{o.data.name}</b><div style={{ fontSize: 12, color: '#595959', whiteSpace: 'normal' }}>{o.data.path}</div></div>}
     onSearch={(s) => { text.current = s }} popupRender={(menu) => <PopupFoot menu={menu} can={perm('zone', 'edit')} onAdd={() => { setPop(false); setAdd(text.current) }} label="Thêm hạng mục, vị trí" path="/catalog/projects" />}
     onChange={(v) => onChange?.(v, v ? wiById(v) : undefined)} />
     {add !== null && <QuickWiModal name={add} onClose={(w) => { setAdd(null); if (w) onChange?.(w.id, w) }} />}</>

@@ -1,6 +1,7 @@
 // Tính toán dùng chung cho phiếu thu chi (danh sách + form)
 import { cashSigned } from './constants'
-import { fmtMoney } from './format'
+import { fmtDateTime, fmtMoney } from './format'
+import { norm } from './importer'
 import { sb, q } from './supabase'
 
 /**
@@ -13,6 +14,17 @@ export async function cashDeleteWarnings(vouchers: any[]): Promise<string[]> {
   const cur = Number((await q<any[]>(sb.from('cash_balance').select('balance').eq('project_id', posted[0].project_id)))[0]?.balance ?? 0)
   const after = posted.reduce((s, v) => s - cashSigned(v), cur)
   return [`Tồn quỹ ${fmtMoney(cur)} đ → ${fmtMoney(after)} đ${after < 0 ? ' (quỹ âm)' : ''}`]
+}
+
+/**
+ * v3.5.1: phiếu khác cùng loại, ngày, số tiền, người nộp / nhận (phiếu chi: cùng cả danh mục chi phí).
+ * Lý do không so, vì hai người ghi cùng một khoản thường viết khác nhau; nêu lý do của phiếu kia để người lập tự đối chiếu.
+ */
+export async function sameCash(projectId: string, h: { type: string; date: string; amount: number; person: string; expense_category_id?: string | null }, userName: (id: string) => string): Promise<string[]> {
+  let x = sb.from('cash_vouchers').select('no, person, reason, created_by, created_at').eq('project_id', projectId).eq('type', h.type).eq('date', h.date).eq('amount', h.amount).neq('status', 'cancelled')
+  if (h.type === 'PC' && h.expense_category_id) x = x.eq('expense_category_id', h.expense_category_id)
+  return (await q<any[]>(x)).filter((r) => norm(r.person).trim() === norm(h.person).trim()).slice(0, 3)
+    .map((r) => `Trùng người, số tiền với ${r.no ? 'phiếu ' + r.no : 'một phiếu Nháp'} (${r.reason}) do ${userName(r.created_by)} lập lúc ${fmtDateTime(r.created_at)}`)
 }
 
 /** Cấu hình xóa phiếu thu chi dùng chung cho danh sách và form (F8) – giống phiếu kho */

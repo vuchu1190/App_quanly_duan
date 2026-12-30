@@ -112,6 +112,7 @@ export function useYearRange(def: () => [Dayjs, Dayjs] | null) {
 }
 
 // ---------- Danh mục tra cứu (nạp một lần, có nút tải lại) ----------
+export type LookupList = 'units' | 'crews' | 'reasons' | 'expenseCats' | 'warehouses' | 'items' | 'zones' | 'workItems'
 type Lookups = {
   units: any[]; crews: any[]; reasons: any[]; expenseCats: any[]; warehouses: any[]; items: any[]
   zones: any[]; workItems: any[]; profiles: any[]
@@ -120,6 +121,7 @@ type Lookups = {
   zoneById: (id: string) => any; wiById: (id: string) => any
   tree: ZoneTree                          // cây vị trí nhiều cấp của dự án đang chọn
   reload: () => Promise<void>; ready: boolean
+  put: (data: LookupList, row: any) => void      // đưa một dòng vừa ghi vào danh sách đang có, khỏi nạp lại hàng nghìn hạng mục (v3.5.1)
 }
 const LookCtx = createContext<Lookups>(null as any)
 export const useLookups = () => useContext(LookCtx)
@@ -151,11 +153,17 @@ export function LookupProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { reload() }, [reload])
 
+  // Cùng thứ tự với lúc nạp: sort (vị trí, hạng mục) rồi mã
+  const put = useCallback((data: LookupList, row: any) => setS((o: any) => ({
+    ...o, [data]: [...o[data].filter((r: any) => r.id !== row.id), row]
+      .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || String(a.code).localeCompare(String(b.code))),
+  })), [])
+
   const byId = (arr: any[]) => { const m = new Map(arr.map((x) => [x.id, x])); return (id: string) => m.get(id) }
   const unitMap = byId(s.units), itemMap = byId(s.items), userMap = byId(s.profiles), zoneMap = byId(s.zones), wiMap = byId(s.workItems)
   const tree = useMemo(() => buildZoneTree(s.zones, s.workItems), [s.zones, s.workItems])
   const value: Lookups = {
-    ...s, reload, tree,
+    ...s, reload, put, tree,
     unitName: (id) => unitMap(id)?.name ?? '',
     itemById: itemMap,
     itemLabel: (id) => { const i = itemMap(id); return i ? `${i.code} – ${i.name} (${unitMap(i.unit_id)?.name ?? ''})` : '' },

@@ -84,7 +84,7 @@ export function QuickCatalogModal({ kind, name = '', onClose }: { kind: string; 
     try { v = await form.validateFields() } catch { return }
     try {
       const saved = await q(sb.from(def.table).insert({ ...def.defaults, ...v }).select().single())
-      await lk.reload(); message.success(`Đã thêm ${saved.name}`); onClose(saved)
+      lk.put(def.data, saved); message.success(`Đã thêm ${saved.name}`); onClose(saved)
     } catch (e: any) { message.error(e.message) }
   }
   return (
@@ -107,7 +107,7 @@ export function QuickCatalogModal({ kind, name = '', onClose }: { kind: string; 
 
 /** Tạo nhanh hạng mục cho dự án đang chọn; vị trí chưa có thì tạo luôn vị trí con */
 export function QuickWiModal({ name = '', onClose }: { name?: string; onClose: (saved?: any) => void }) {
-  const { tree, reload } = useLookups()
+  const { tree, put } = useLookups()
   const { projectId, project } = useApp()
   const { message } = AntApp.useApp()
   const [form] = Form.useForm()
@@ -122,12 +122,13 @@ export function QuickWiModal({ name = '', onClose }: { name?: string; onClose: (
       let zone = v.at
       if (v.zname?.trim()) {
         const sib = sibZones(v.at)
-        zone = (await q(sb.from('zones').insert({ project_id: projectId, parent_id: v.at ?? null, code: v.zcode, name: v.zname.trim(), sort: sib.length + 1 }).select().single())).id
+        const z = await q(sb.from('zones').insert({ project_id: projectId, parent_id: v.at ?? null, code: v.zcode, name: v.zname.trim(), sort: sib.length + 1 }).select().single())
+        zone = z.id
         // Vị trí đã tạo xong: hạng mục lỗi thì lần bấm sau không tạo vị trí lần nữa
-        await reload(); form.setFieldsValue({ at: zone, zname: undefined, zcode: undefined })
+        put('zones', z); form.setFieldsValue({ at: zone, zname: undefined, zcode: undefined })
       }
       const saved = await q(sb.from('work_items').insert({ zone_id: zone, code: v.code, name: v.name.trim(), unit: v.unit, design_qty: v.design_qty ?? 0, sort: tree.wiOf(zone).length + 1 }).select().single())
-      await reload(); message.success(`Đã thêm ${saved.name}`); onClose(saved)
+      put('workItems', saved); message.success(`Đã thêm ${saved.name}`); onClose(saved)
     } catch (e: any) { message.error(e.message) }
   }
   return (

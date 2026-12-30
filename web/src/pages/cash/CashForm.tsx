@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { App as AntApp, AutoComplete, Col, DatePicker, Form, Input, Row, Typography } from 'antd'
 import dayjs from 'dayjs'
-import { outsideYear, useApp, yearDefaultDate } from '../../context'
+import { outsideYear, useApp, useLookups, yearDefaultDate } from '../../context'
 import { AuditFooter, CopyButton, ImageField, NumInput, PageHeader, StatusTag, VoucherActions, WiPicker, useMonthLocked } from '../../components'
 import { CASH_SOURCES, CASH_TYPES, cashSigned } from '../../lib/constants'
 import { fmtMoney, moneyToWords, toISO } from '../../lib/format'
 import { rpc, sb, q } from '../../lib/supabase'
 import { VoucherFormKeys, enterToNext, useEditMode } from '../../hotkeys'
 import { useBulkDelete } from '../../importui'
-import { cashDeleteOptions } from '../../lib/cash'
+import { cashDeleteOptions, sameCash } from '../../lib/cash'
 import { ExpenseSelect } from '../../quickadd'
 import { clearDraft, draftKey, useDraft } from '../../lib/draft'
 
@@ -19,6 +19,7 @@ export default function CashForm() {
   const isNew = id === 'new'
   const { projectId, project, perm, session, isAdmin, year } = useApp()
   const back = sp.get('back')        // mở từ Số dư đầu kỳ: Esc / sau khi ghi quay lại đó
+  const { userName } = useLookups()
   const { message, modal } = AntApp.useApp()
   const nav = useNavigate()
   const [form] = Form.useForm()
@@ -76,16 +77,24 @@ export default function CashForm() {
       else { em.stopEdit(); await load() }
     } catch (e: any) { message.error(e.message) } finally { setBusy(false) }
   }
-  // v2.6: quỹ được phép âm – chỉ cảnh báo trước khi ghi sổ
+  // Những điều cần hỏi lại trước khi ghi (vẫn cho ghi): quỹ âm (v2.6), phiếu mới trùng người + số tiền (v3.5.1)
   const onSave = async () => {
     let h: any
     try { h = await form.validateFields() } catch { return }
-    if (!postMode) return doSave(h)
-    const cur = Number((await q(sb.from('cash_balance').select('balance').eq('project_id', projectId)))[0]?.balance ?? 0)
-    const after = cur - (v?.status === 'posted' ? cashSigned(v) : 0) + cashSigned({ type, amount: h.amount })
-    if (after >= 0) return doSave(h)
-    modal.confirm({ title: 'Ghi sổ sẽ làm tồn quỹ bị âm', okText: 'Vẫn ghi sổ', cancelText: 'Xem lại', onOk: () => doSave(h),
-      content: `Tồn quỹ hiện tại ${fmtMoney(cur)} đ → sau khi ghi ${fmtMoney(after)} đ.` })
+    const asks: string[] = []
+    try {
+      if (postMode) {
+        const cur = Number((await q(sb.from('cash_balance').select('balance').eq('project_id', projectId)))[0]?.balance ?? 0)
+        const after = cur - (v?.status === 'posted' ? cashSigned(v) : 0) + cashSigned({ type, amount: h.amount })
+        if (after < 0) asks.push(`Tồn quỹ sẽ bị âm: ${fmtMoney(cur)} đ → còn ${fmtMoney(after)} đ`)
+      }
+      if (isNew && !isDK) asks.push(...await sameCash(projectId!, { ...h, type, date: toISO(h.date)! }, userName))
+    } catch (e: any) { message.error(e.message); return }
+    if (!asks.length) return doSave(h)
+    modal.confirm({
+      title: 'Kiểm tra lại trước khi ghi', width: 560, okText: 'Vẫn ghi', cancelText: 'Xem lại', onOk: () => doSave(h),
+      content: <ul style={{ paddingLeft: 18, margin: 0 }}>{asks.map((x) => <li key={x}>{x}</li>)}</ul>,
+    })
   }
 
   // F8 xóa (v3.1 giống phiếu kho): có quyền Xóa ở Quỹ → phiếu Nháp, Đã ghi sổ, Đã hủy; người lập → phiếu Nháp của mình
