@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { App as AntApp, AutoComplete, Col, DatePicker, Form, Input, Row, TreeSelect, Typography } from 'antd'
+import { App as AntApp, AutoComplete, Col, DatePicker, Form, Input, Row, Typography } from 'antd'
 import dayjs from 'dayjs'
-import { outsideYear, useApp, useLookups, yearDefaultDate } from '../../context'
-import { AuditFooter, ImageField, NumInput, PageHeader, StatusTag, VoucherActions, WiPicker, useMonthLocked } from '../../components'
+import { outsideYear, useApp, yearDefaultDate } from '../../context'
+import { AuditFooter, CopyButton, ImageField, NumInput, PageHeader, StatusTag, VoucherActions, WiPicker, useMonthLocked } from '../../components'
 import { CASH_SOURCES, CASH_TYPES, cashSigned } from '../../lib/constants'
 import { fmtMoney, moneyToWords, toISO } from '../../lib/format'
 import { rpc, sb, q } from '../../lib/supabase'
 import { VoucherFormKeys, enterToNext, useEditMode } from '../../hotkeys'
 import { useBulkDelete } from '../../importui'
-import { cashDeleteOptions, expenseTree } from '../../lib/cash'
+import { cashDeleteOptions } from '../../lib/cash'
+import { ExpenseSelect } from '../../quickadd'
+import { clearDraft, draftKey, useDraft } from '../../lib/draft'
 
 export default function CashForm() {
   const { id } = useParams()
@@ -17,7 +19,6 @@ export default function CashForm() {
   const isNew = id === 'new'
   const { projectId, project, perm, session, isAdmin, year } = useApp()
   const back = sp.get('back')        // mở từ Số dư đầu kỳ: Esc / sau khi ghi quay lại đó
-  const { expenseCats } = useLookups()
   const { message, modal } = AntApp.useApp()
   const nav = useNavigate()
   const [form] = Form.useForm()
@@ -27,13 +28,24 @@ export default function CashForm() {
   const [persons, setPersons] = useState<string[]>([])
   const amount = Form.useWatch('amount', form)
   const [busy, setBusy] = useState(false)
-  const em = useEditMode({ isNew, onExit: () => nav(back || '/cash') })
+  const dkey = draftKey(session?.user.id, projectId, 'cash:' + type)      // phiếu mới đang nhập dở (v3.5)
+  const em = useEditMode({ isNew, onExit: () => { if (isNew) clearDraft(dkey); nav(back || '/cash') } })
+  const restored = useDraft({ keyName: dkey, isNew, dirty: em.dirty, form, onRestore: () => em.setDirty() })
 
   const load = async () => {
     if (!projectId) return
     const ps = await q(sb.from('cash_vouchers').select('person').eq('project_id', projectId).limit(500))
     setPersons([...new Set(ps.map((p: any) => p.person))] as string[])
-    if (isNew) { form.setFieldsValue({ date: yearDefaultDate(year), images: [], ...(type === 'DK' ? { person: 'Số dư đầu kỳ', reason: 'Số dư đầu kỳ quỹ' } : {}) }); return }
+    if (isNew) {
+      if (restored.current) return
+      form.setFieldsValue({ date: yearDefaultDate(year), images: [], ...(type === 'DK' ? { person: 'Số dư đầu kỳ', reason: 'Số dư đầu kỳ quỹ' } : {}) })
+      const src = sp.get('copy')      // v3.5 Nhân bản: chép mọi ô trừ ngày và ảnh
+      if (src) {
+        const c = await q(sb.from('cash_vouchers').select('person, source, expense_category_id, reason, amount, zone_id, work_item_id').eq('id', src).single())
+        if (!restored.current) form.setFieldsValue(Object.fromEntries(['person', 'source', 'expense_category_id', 'reason', 'amount', 'zone_id', 'work_item_id'].map((k) => [k, c[k] ?? undefined])))
+      }
+      return
+    }
     const x = await q(sb.from('cash_vouchers').select('*').eq('id', id).single())
     setV(x); setType(x.type); form.setFieldsValue({ ...x, date: dayjs(x.date) })
     if (em.takeAutoEdit() && x.status !== 'cancelled' && (x.type === 'DK' ? isAdmin || perm('system', 'edit') : perm('cash', 'edit'))) { setPostMode(x.status === 'posted'); em.startEdit() }
@@ -59,6 +71,7 @@ export default function CashForm() {
     try {
       const r = await rpc('voucher_save', { p_kind: 'cash', p_id: v?.id ?? null, p_header: row, p_lines: null, p_post: postMode })
       message.success(r.status === 'posted' ? 'Đã ghi sổ' : 'Đã lưu nháp')
+      if (isNew) clearDraft(dkey)
       if (isNew) nav('/cash/' + r.id + (back ? '?back=' + encodeURIComponent(back) : ''), { replace: true })
       else { em.stopEdit(); await load() }
     } catch (e: any) { message.error(e.message) } finally { setBusy(false) }
@@ -80,13 +93,12 @@ export default function CashForm() {
   const canDelete = !!v?.id && (perm('cash', 'delete') || (isDK && canEditPerm) || (v.status === 'draft' && v.created_by === session?.user.id))
   const createNext = () => nav(`/cash/new?type=${type}&st=${(v ? v.status === 'draft' : !postMode) ? 'draft' : 'post'}`)
 
-  // Cây danh mục chi phí: nhóm → mục
-  const tree = expenseTree(expenseCats)
   const label = CASH_TYPES[type]?.label ?? 'Phiếu quỹ'
   return (
     <div className="panel">
       <PageHeader title={v?.no ? `${label} ${v.no}` : `${label} mới`} sub={project?.name} extra={<>
         {v && <StatusTag status={v.status} />}
+        {v && !em.editing && !isDK && canEditPerm && <CopyButton onClick={() => nav(`/cash/new?type=${v.type}&copy=${v.id}`)} />}
         {v && <VoucherActions rpcName="cash_action" record={v} module={isDK ? 'system' : 'cash'} editing={em.editing} onDone={load} printUrl={`/print/cash/${v.id}`} />}
       </>} />
       <VoucherFormKeys editing={editable} canEdit={canEdit} editHint={editHint} onEdit={startEdit} postMode={postMode} setPostMode={setPostMode}
@@ -100,7 +112,7 @@ export default function CashForm() {
             <AutoComplete options={persons.map((value) => ({ value }))} filterOption={(i, o) => String(o?.value).toLowerCase().includes(i.toLowerCase())} /></Form.Item></Col>}
           {isDK ? null : type === 'PT'
             ? <Col xs={24} md={8}><Form.Item name="source" label="Nguồn thu" rules={[{ required: true }]}><AutoComplete options={CASH_SOURCES.map((value) => ({ value }))} /></Form.Item></Col>
-            : <Col xs={24} md={8}><Form.Item name="expense_category_id" label="Danh mục chi phí" rules={[{ required: true }]}><TreeSelect treeData={tree} treeDefaultExpandAll showSearch treeNodeFilterProp="title" /></Form.Item></Col>}
+            : <Col xs={24} md={8}><Form.Item name="expense_category_id" label="Danh mục chi phí" rules={[{ required: true }]}><ExpenseSelect disabled={!editable} /></Form.Item></Col>}
           <Col xs={24}><Form.Item name="reason" label="Lý do" rules={[{ required: true }]}><Input /></Form.Item></Col>
           <Col xs={24} md={8}><Form.Item name="amount" label={isDK ? 'Số dư (âm được)' : 'Số tiền'} rules={[{ required: true }]} extra={amount ? <Typography.Text italic>{(amount < 0 ? 'Âm ' : '') + moneyToWords(Math.abs(amount))}</Typography.Text> : null}>
             <NumInput money style={{ width: '100%' }} min={isDK ? undefined : 1} addonAfter="đ" /></Form.Item></Col>

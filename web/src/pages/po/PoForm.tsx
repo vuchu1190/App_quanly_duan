@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, App as AntApp, Button, Col, DatePicker, Form, Input, Modal, Radio, Row, Select, Space, Table, Typography } from 'antd'
 import { DeleteOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useApp, useLookups, outsideYear, yearDefaultDate } from '../../context'
-import { AuditFooter, ImageField, ItemSelect, LinesFoot, LinesTable, NumInput, PageHeader, StatusTag, WiNameSelect, WiPicker, ZoneSelect } from '../../components'
+import { AuditFooter, CopyButton, ImageField, ItemSelect, LinesFoot, LinesTable, NumInput, PageHeader, StatusTag, WiNameSelect, WiPicker, ZoneSelect } from '../../components'
 import { PO_STATUS, PO_TYPES } from '../../lib/constants'
 import { fmtPct, fmtQty, parseNum, toISO } from '../../lib/format'
 import { rpc, sb, q } from '../../lib/supabase'
 import { poDeleteOptions } from './PoList'
 import { sumSupply } from '../../lib/po'
+import { useRecent } from '../../lib/recent'
+import { CatalogSelect } from '../../quickadd'
+import { clearDraft, draftKey, useDraft } from '../../lib/draft'
 import { EscHint, HotkeyBar, enterToNext, focusLastRow, useEditMode, useSingleFlight } from '../../hotkeys'
 import { useBulkDelete } from '../../importui'
 
@@ -18,8 +21,11 @@ const newLine = (prev?: any) => ({ key: 'n' + ++tmp, zone_id: undefined, work_it
 
 export default function PoForm() {
   const { id } = useParams()
+  const [sp] = useSearchParams()
   const isNew = id === 'new'
-  const { projectId, project, perm, year } = useApp()
+  const { projectId, project, perm, year, session } = useApp()
+  const dkey = draftKey(session?.user.id, projectId, 'po')      // PO mới đang nhập dở (v3.5)
+  const recItem = useRecent('item'), recWi = useRecent('wi')
   const { warehouses, itemById, unitName } = useLookups()
   const { message, modal } = AntApp.useApp()
   const nav = useNavigate()
@@ -31,8 +37,23 @@ export default function PoForm() {
   const [paste, setPaste] = useState(false)
   const [bulk, setBulk] = useState(false)
 
+  const copied = useRef(false)
   const load = async () => {
-    if (isNew) { form.setFieldsValue({ date: yearDefaultDate(year), po_type: 'GOC', attachments: [], source_wh_id: warehouses.find((w) => w.kind === 'central')?.id }); return }
+    if (isNew) {
+      if (restored.current) return
+      // Chạy lại khi nạp xong / vừa thêm kho: ô đã có nội dung thì giữ
+      const had = form.getFieldsValue()
+      form.setFieldsValue({ date: had.date ?? yearDefaultDate(year), po_type: had.po_type ?? 'GOC', attachments: had.attachments ?? [], source_wh_id: had.source_wh_id ?? warehouses.find((w) => w.kind === 'central')?.id })
+      const src = sp.get('copy')      // v3.5 Nhân bản: chép loại, căn cứ, ghi chú, các dòng; không chép ngày cần hàng và file
+      if (src && warehouses.length && !copied.current) {
+        copied.current = true
+        const c = await q(sb.from('pos').select('po_type, basis, note, source_wh_id').eq('id', src).single())
+        const cl = await q<any[]>(sb.from('po_lines').select('*').eq('po_id', src).order('sort'))
+        if (restored.current) return
+        form.setFieldsValue({ po_type: c.po_type, basis: c.basis, source_wh_id: c.source_wh_id ?? form.getFieldValue('source_wh_id'), note: c.note ?? undefined }); setLines(cl.map((l) => ({ ...newLine(), zone_id: l.zone_id, work_item_id: l.work_item_id, item_id: l.item_id, qty: Number(l.qty), note: l.note ?? '' })))
+      }
+      return
+    }
     const p = await q(sb.from('pos').select('*').eq('id', id).single())
     const ls = await q(sb.from('po_line_progress').select('*').eq('po_id', id).order('sort'))
     setPo(p); form.setFieldsValue({ ...p, date: dayjs(p.date) })
@@ -40,10 +61,11 @@ export default function PoForm() {
     setProg(Object.fromEntries(ls.map((l: any) => [l.id, l])))
     if (em.takeAutoEdit() && perm('po', 'edit') && p.status !== 'closed') em.startEdit()
   }
-  useEffect(() => { load().catch((e) => message.error(e.message)) }, [id, warehouses.length])
+  useEffect(() => { if (isNew || !em.editing) load().catch((e) => message.error(e.message)) }, [id, warehouses.length])
 
   // v2.6: Xem → F2 Sửa → F3 Ghi rồi về Xem; Esc về danh sách PO (đang sửa có thay đổi thì hỏi)
-  const em = useEditMode({ isNew, onExit: () => nav('/po') })
+  const em = useEditMode({ isNew, onExit: () => { if (isNew) clearDraft(dkey); nav('/po') } })
+  const restored = useDraft({ keyName: dkey, isNew, dirty: em.dirty, form, lines, setLines, lineDates: ['need_date'], onRestore: () => em.setDirty() })
   const once = useSingleFlight()
   // Nạp lại trước khi sửa: thấy đúng nội dung mới nhất nếu người khác vừa sửa (v3.4)
   const startEdit = () => once(async () => { try { await load(); em.startEdit() } catch (e: any) { message.error(e.message) } })
@@ -74,7 +96,7 @@ export default function PoForm() {
   }
   const onSave = async () => {
     setBusy(true)
-    try { const pid = await save(); message.success('Đã ghi'); if (isNew) nav('/po/' + pid, { replace: true }); else { em.stopEdit(); await load() } }
+    try { const pid = await save(); message.success('Đã ghi'); if (isNew) clearDraft(dkey); recItem.remember(lines.map((l) => l.item_id)); recWi.remember(lines.map((l) => l.work_item_id)); if (isNew) nav('/po/' + pid, { replace: true }); else { em.stopEdit(); await load() } }
     catch (e: any) { if (e?.errorFields) return; message.error(e.message) } finally { setBusy(false) }
   }
   const action = async (a: string, label: string) => {
@@ -98,6 +120,7 @@ export default function PoForm() {
         {['sent', 'supplying', 'done'].includes(po?.status) && perm('po', 'edit') && <Button onClick={() => action('close', 'Đóng PO (không cấp nữa)')}>Đóng PO</Button>}
         {po?.status === 'closed' && perm('po', 'edit') && <Button onClick={() => action('reopen', 'Mở lại PO')}>Mở lại</Button>}
         {['sent', 'supplying'].includes(po?.status) && perm('stock', 'edit') && <Button type="primary" onClick={() => nav(`/stock/new?type=NK&po=${po.id}`)}>Tạo phiếu nhập</Button>}
+        {po && !em.editing && perm('po', 'edit') && <CopyButton onClick={() => nav('/po/new?copy=' + po.id)} />}
         {po && <Button icon={<PrinterOutlined />} onClick={() => window.open('/print/po/' + po.id, '_blank')}>In</Button>}
       </>} />
       <HotkeyBar actions={[
@@ -114,7 +137,7 @@ export default function PoForm() {
         <Row gutter={12}>
           <Col xs={12} md={4}><Form.Item name="date" label="Ngày PO" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={outsideYear(po ? dayjs(po.date).year() : year)} /></Form.Item></Col>
           <Col xs={12} md={4}><Form.Item name="po_type" label="Loại PO" rules={[{ required: true }]}><Select options={Object.entries(PO_TYPES).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
-          <Col xs={24} md={6}><Form.Item name="source_wh_id" label="Kho cấp" rules={[{ required: true }]}><Select options={warehouses.filter((w) => w.kind === 'central').map((w) => ({ value: w.id, label: w.name }))} /></Form.Item></Col>
+          <Col xs={24} md={6}><Form.Item name="source_wh_id" label="Kho cấp" rules={[{ required: true }]}><CatalogSelect kind="wh" filter={(w) => w.kind === 'central'} disabled={!editable} /></Form.Item></Col>
           <Col xs={24} md={10}><Form.Item name="basis" label="Căn cứ" rules={[{ required: true, message: 'Ví dụ: Bóc KL bản vẽ sảnh tầng 1 rev 02' }]}><Input placeholder="Bóc KL bản vẽ ... rev ..." /></Form.Item></Col>
           <Col xs={24} md={14}><Form.Item name="note" label="Ghi chú"><Input /></Form.Item></Col>
           <Col xs={24} md={10}><Form.Item name="attachments" label="File bóc khối lượng (Excel / PDF)"><ImageField folder={projectId!} max={5} disabled={!editable} /></Form.Item></Col>

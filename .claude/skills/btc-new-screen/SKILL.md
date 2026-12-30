@@ -18,7 +18,7 @@ Mục tiêu: màn hình mới trông và thao tác giống hệt màn hình cùn
 Đọc mẫu trước, giữ cùng bố cục, cột, nút, màu.
 
 ## 2. Dùng lại, không viết mới
-- Component (`components.tsx`): `PageHeader`, `StatusTag`, `ExcelButton`, `VoucherActions`, `AuditFooter`, `ItemSelect`, `ZoneSelect`, `WiPicker`, `NumInput` (mọi ô số, tiền thêm `money`), `LinesTable` + `LinesFoot` (dòng phiếu, tự thành thẻ trên điện thoại), `ImageField`, `Thumbs`, `NoProject`.
+- Component (`components.tsx`): `PageHeader`, `StatusTag`, `ExcelButton`, `VoucherActions`, `AuditFooter`, `ItemSelect`, `ZoneSelect`, `WiPicker`, `NumInput` (mọi ô số, tiền thêm `money`), `CatalogSelect` / `ExpenseSelect` / `PopupFoot` (`quickadd.tsx`: ô chọn danh mục có + Thêm mới), `useDraft` (`lib/draft.ts`: giữ phiếu mới nhập dở), `CopyButton`, `LinesTable` + `LinesFoot` (dòng phiếu, tự thành thẻ trên điện thoại), `ImageField`, `Thumbs`, `NoProject`.
 - Ngữ cảnh: `useApp()` (dự án đang chọn), `useLookups()` (vật tư, đơn vị, tổ đội, phân khu).
 - Định dạng (`lib/format.ts`): `fmtMoney`, `fmtQty`, `fmtDate`, `toISO`; đọc số gõ tay / dán Excel dùng `parseNum`.
 - Hằng số (`lib/constants.ts`): trạng thái, vai trò, loại phiếu – thêm vào đây nếu cần, không viết cứng trong trang.

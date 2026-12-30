@@ -1,6 +1,6 @@
 // Tính toán dùng chung cho phiếu kho (danh sách + form)
 import { STOCK_TYPES } from './constants'
-import { fmtDate, fmtQty } from './format'
+import { fmtDate, fmtDateTime, fmtQty } from './format'
 import { sb, q, fetchAll } from './supabase'
 
 /** Thay đổi tồn của một nhóm dòng: vật tư → số cộng (+) / trừ (−). Các dòng cùng vật tư được cộng lại. */
@@ -44,6 +44,28 @@ export async function sameCentralNo(projectId: string, no: string, exceptId?: st
   let x = sb.from('stock_vouchers').select('id, no, date').eq('project_id', projectId).eq('type', 'NK').eq('central_no', no).neq('status', 'cancelled')
   if (exceptId) x = x.neq('id', exceptId)
   return (await q<any[]>(x)).map((r) => `Số phiếu xuất Tổng kho "${no}" đã nhập ở ${r.no || 'phiếu nháp'} ngày ${fmtDate(r.date)}`)
+}
+
+/**
+ * v3.5: phiếu khác có nội dung giống hệt (hai người cùng nhập một chuyến hàng): cùng loại, ngày, vật tư, số lượng;
+ * xuất thi công / trả lại thì cùng cả tổ đội và hạng mục (hai nhà WC cùng 4,8 m² là chuyện thường, không hỏi).
+ */
+export async function sameContent(projectId: string, type: string, date: string, crewId: string | null | undefined, lines: any[], userName: (id: string) => string): Promise<string[]> {
+  const byWi = type === 'XK' || type === 'TL'
+  const sig = (ls: any[]) => {
+    const m = new Map<string, number>()
+    for (const l of ls) { const k = l.item_id + (byWi ? '|' + l.work_item_id : ''); m.set(k, (m.get(k) ?? 0) + Math.round(Number(l.qty) * 100)) }
+    return [...m].map(([k, n]) => k + '=' + n).sort().join(';')
+  }
+  const want = sig(lines)
+  if (!want) return []
+  const rows = await fetchAll<any>(() => {
+    let x = sb.from('stock_vouchers').select('id, no, created_by, created_at, stock_lines(item_id, work_item_id, qty)').eq('project_id', projectId).eq('type', type).eq('date', date).neq('status', 'cancelled').order('id')
+    if (byWi && crewId) x = x.eq('crew_id', crewId)
+    return x
+  })
+  return rows.filter((r) => sig(r.stock_lines) === want).slice(0, 3)
+    .map((r) => `Giống hệt ${r.no ? 'phiếu ' + r.no : 'một phiếu Nháp'} do ${userName(r.created_by)} lập lúc ${fmtDateTime(r.created_at)}`)
 }
 
 /** Cấu hình xóa phiếu kho dùng chung cho danh sách và form (F8) */

@@ -6,27 +6,20 @@ import { ImportButton, useBulkDelete } from '../../importui'
 import { EscHint, HotkeyBar, ROW_SELECTED_BG, RowKeyHint, enterToNext, focusFirst, useConfirmLeave, useEscape, useRowKeys } from '../../hotkeys'
 import { useImports } from '../../imports'
 import { sb, q } from '../../lib/supabase'
-
-type Field = { key: string; title: string; type?: 'parent' }
-const TABLES: { key: string; table: string; label: string; data: string; fields: Field[]; adminOnly?: boolean }[] = [
-  { key: 'units', table: 'units', label: 'Đơn vị tính', data: 'units', fields: [{ key: 'code', title: 'Mã' }, { key: 'name', title: 'Tên' }] },
-  { key: 'crews', table: 'crews', label: 'Tổ đội thi công', data: 'crews', fields: [{ key: 'code', title: 'Mã' }, { key: 'name', title: 'Tên' }, { key: 'leader', title: 'Tổ trưởng' }, { key: 'phone', title: 'Điện thoại' }] },
-  { key: 'reasons', table: 'cancel_reasons', label: 'Lý do hủy', data: 'reasons', fields: [{ key: 'code', title: 'Mã' }, { key: 'name', title: 'Tên' }] },
-  { key: 'exp', table: 'expense_categories', label: 'Danh mục chi phí', data: 'expenseCats', fields: [{ key: 'parent_id', title: 'Nhóm', type: 'parent' }, { key: 'code', title: 'Mã' }, { key: 'name', title: 'Tên' }] },
-  { key: 'wh', table: 'warehouses', label: 'Kho', data: 'warehouses', fields: [{ key: 'code', title: 'Mã' }, { key: 'name', title: 'Tên' }], adminOnly: true },
-]
+import { SMALL_CATALOGS } from '../../lib/constants'
+import { useSearchParams } from 'react-router-dom'
 
 export default function SmallCatalogs() {
-  const [tab, setTab] = useState('units')
+  const [tab, setTab] = useState(useSearchParams()[0].get('tab') || 'units')
   return (
     <div className="panel">
       <PageHeader title="Danh mục khác" sub="Chọn dòng → F2 sửa → F3 ghi · Esc thoát sửa. Mục chưa phát sinh ở phiếu thì xóa được (tích chọn rồi F8); đã phát sinh thì không xóa." />
-      <Tabs activeKey={tab} onChange={setTab} destroyOnHidden items={TABLES.map((t) => ({ key: t.key, label: t.label, children: <EditTable def={t} /> }))} />
+      <Tabs activeKey={tab} onChange={setTab} destroyOnHidden items={SMALL_CATALOGS.map((t) => ({ key: t.key, label: t.label, children: <EditTable def={t} /> }))} />
     </div>
   )
 }
 
-function EditTable({ def }: { def: typeof TABLES[number] }) {
+function EditTable({ def }: { def: typeof SMALL_CATALOGS[number] }) {
   const lk: any = useLookups()
   const { isAdmin, perm } = useApp()
   const { message } = AntApp.useApp()
@@ -58,7 +51,7 @@ function EditTable({ def }: { def: typeof TABLES[number] }) {
   const set = (k: string, v: any) => { setDraft((d: any) => ({ ...d, [k]: v })); setDirty(true) }
   const save = async () => {
     try {
-      if (editId === '__new') await q(sb.from(def.table).insert(draft))
+      if (editId === '__new') await q(sb.from(def.table).insert({ ...def.defaults, ...draft }))
       else await q(sb.from(def.table).update(draft).eq('id', editId))
       message.success('Đã ghi'); stopEdit(); await lk.reload()
     } catch (e: any) { message.error(e.message) }

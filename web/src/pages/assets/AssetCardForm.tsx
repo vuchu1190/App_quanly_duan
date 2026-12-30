@@ -10,6 +10,7 @@ import { EscHint, HotkeyBar, enterToNext, useEditMode } from '../../hotkeys'
 import { ASSET_GROUPS, ASSET_KINDS, ASSET_MANUAL_STATUS, ASSET_STATUS } from '../../lib/constants'
 import { fmtMoney, toISO } from '../../lib/format'
 import { assetValue } from '../../lib/asset'
+import { CatalogSelect } from '../../quickadd'
 import { rpc, sb, q } from '../../lib/supabase'
 
 const dateFields = ['received_date', 'use_start_date', 'warranty_until']
@@ -100,7 +101,7 @@ export default function AssetCardForm() {
               <Col xs={24} md={18}><Form.Item name="name" label="Tên gọi" rules={[{ required: true, whitespace: true, message: 'Nhập tên gọi' }]}><Input /></Form.Item></Col>
               <Col xs={24} md={8}><Form.Item name="group_name" label="Nhóm"><AutoComplete options={groups.map((value) => ({ value }))} filterOption /></Form.Item></Col>
               <Col xs={12} md={8}><Form.Item name="unit_id" label="Đơn vị tính" rules={[{ required: true }]}>
-                <Select showSearch optionFilterProp="label" options={units.map((u) => ({ value: u.id, label: u.name }))} /></Form.Item></Col>
+                <CatalogSelect kind="units" disabled={!em.editing} /></Form.Item></Col>
               <Col xs={12} md={8}><Form.Item name="qty" label="Số lượng" rules={[{ required: true }]}><NumInput min={0} style={{ width: '100%' }} /></Form.Item></Col>
               <Col xs={24} md={8}><Form.Item name="brand_model" label="Nhãn hiệu / Model"><Input /></Form.Item></Col>
               <Col xs={24} md={8}><Form.Item name="serial" label="Số serial / số khung"><Input placeholder="Nhiều số: cách nhau dấu phẩy" /></Form.Item></Col>

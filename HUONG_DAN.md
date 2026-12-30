@@ -66,6 +66,8 @@ Các quy tắc nằm ở tầng dữ liệu nên không ai lách được qua gi
   - Tồn kho sẽ âm: cộng **mọi dòng cùng vật tư** trong phiếu. Ví dụ tồn 245 m², xuất 2 dòng × 200 m² → báo còn −155 m². Áp dụng cho mọi loại phiếu (sửa giảm phiếu nhập cũng báo), nút Ghi sổ trên phiếu Nháp và Ghi sổ hàng loạt.
   - Trả lại kho nhiều hơn số tổ đội đã nhận cho hạng mục đó (tổ đội có thể còn hàng từ trước khi dùng app nên không chặn).
   - Trùng **Số phiếu xuất Tổng kho** với phiếu nhập khác (một phiếu có thể chở 2 chuyến nên không chặn).
+  - Giống hệt phiếu khác (từ v3.5, chỉ hỏi khi lập phiếu mới): cùng loại, ngày, vật tư, số lượng; xuất thi công / trả lại thì cùng cả tổ đội và hạng mục. App nêu số phiếu, người lập, giờ lập.
+- **Số phiếu không trùng khi nhiều người ghi cùng lúc**: cơ sở dữ liệu cấp số lần lượt; gặp số phiếu kho đã dùng thì tự nhảy số kế tiếp. Đánh lại số chỉ để lấp số bị nhảy sau khi xóa phiếu.
 - **Hai người cùng sửa một phiếu / PO (từ v3.4)**: người ghi sau được báo "vừa được người khác sửa" và không ghi đè; bấm Esc, mở lại để xem nội dung mới.
 - **Không lẫn dự án (từ v3.4)**: PO, phiếu kho, phiếu quỹ chỉ dùng được kho, PO, vị trí – hạng mục của chính dự án đó (cơ sở dữ liệu chặn).
 - **PO tự tính lại trạng thái (từ v3.4)** khi thêm, sửa khối lượng, xóa dòng: PO 20 m² đã cấp đủ, tăng lên 100 m² → về Đang cấp.
@@ -133,6 +135,15 @@ Mỗi phiếu / thẻ / PO / mục danh mục có 2 chế độ: **Xem** (ô nh�
 | ↑ ↓ / Space / Enter | Chọn dòng / tích chọn / mở | Enter: sang ô tiếp theo, bôi chọn sẵn nội dung; ở ô cuối dòng vật tư thì thêm dòng |
 
 Trên laptop có phím Fn: bấm Fn + F1… nếu máy không nhận. Trên điện thoại không có phím F, vẫn bấm nút như thường.
+
+## 4d2. Nhập liệu nhanh (từ v3.5)
+
+- **Nhân bản**: mở phiếu kho, phiếu thu chi hoặc PO → bấm **Nhân bản** → phiếu mới giống hệt, ngày hôm nay. Không chép ảnh, số phiếu xuất Tổng kho (phiếu nhập), ngày cần hàng (PO).
+- **Trả lại từ phiếu xuất**: mở phiếu xuất đã ghi sổ → **Trả lại** → điền sẵn tổ đội, vật tư, hạng mục, có cột **Tổ đội còn giữ**; chỉ gõ số lượng trả, dòng để trống thì bỏ qua.
+- **Vừa dùng gần đây**: 8 tổ đội, vật tư, hạng mục dùng ở phiếu ghi gần nhất nằm đầu danh sách chọn (có hình đồng hồ), nhớ riêng từng người, từng dự án, trên trình duyệt đó.
+- **Giữ phiếu đang nhập dở**: phiếu **mới** (kho, quỹ, PO, bàn giao) chưa ghi mà mất mạng, đóng trình duyệt, chuyển màn hình thì lần sau mở phiếu mới cùng loại, app hỏi **Nhập tiếp** hay **Bỏ**. Giữ 7 ngày trên máy đó; bấm Esc → Thoát là bỏ. Không áp dụng khi sửa phiếu đang có. Chỉ nằm trên máy đang dùng, máy khác không thấy.
+- **Tạo danh mục ngay trong phiếu**: cuối danh sách của ô chọn có **+ Thêm mới** (vật tư, đơn vị tính, tổ đội, lý do hủy, danh mục chi phí, kho cấp, hạng mục kèm vị trí). Tên đang gõ được điền sẵn, app gợi ý mã; **F3** ghi thì mục mới được chọn luôn, phiếu giữ nguyên. **Mở danh mục** mở bảng danh mục ở thẻ mới, quay lại thì danh sách tự nạp. Cần tích Sửa ở Danh mục (hạng mục: Sửa ở Dự án, vị trí, hạng mục; kho: chỉ Quản trị). Phiếu bàn giao thiếu thẻ: **Tạo thẻ mới** → ghi thẻ → Esc quay về phiếu, bấm Nhập tiếp.
+- Kho thêm tay (Danh mục khác → Kho, hoặc trong PO) là **kho cấp hàng**, chọn được ở ô Kho cấp của PO; kho dự án do app tự tạo theo dự án.
 
 ## 4e. Năm tài chính (từ v3.0)
 
@@ -213,3 +224,4 @@ Bản v2.0–v2.2 có lịch sử git riêng (trước khi đưa code lên GitHu
 | v3.2 | 25/12/2026 | **Sao lưu về PC** (mục 4f): mọi tài khoản sao lưu dự án mình làm việc theo quyền Xem; bản đọc `Mo_ho_so.html` không cần mạng + Excel + ảnh, chỉ tải ảnh mới, đối chiếu với web; Quản trị được nhắc hằng ngày ở Tổng quan; Nhật ký ghi thêm dự án của từng dòng (migration 018) |
 | v3.3 | 25/12/2026 | Menu **Hệ thống → Dữ liệu**: Lưu dữ liệu về PC có **hẹn giờ hằng ngày**; **Xóa dữ liệu** dự án 2 mức, kể cả tháng khóa sổ, chốt bằng gõ mã dự án, dọn luôn ảnh và Nhật ký (mục 4g). **Xóa tài khoản** người dùng (F8). Xóa dự án chỉ còn Quản trị; sửa lỗi không xóa được dự án có tầng trùng mã ở hai tháp (migration 019) |
 | v3.4 | 30/12/2026 | Sửa lỗi sau đợt test toàn app. **Ô số kiểu Việt Nam** (12,5 / 1.200) ở mọi màn hình; **chống bấm trùng** khi Ghi; cảnh báo tồn âm cộng mọi dòng, trả lại vượt số đã nhận, trùng số phiếu Tổng kho; **% cấp và Còn thiếu** không bù trừ giữa các dòng; Tổng quan có **Phiếu Nháp chưa ghi sổ**; danh sách phiếu kho thêm cột Vật tư, Diễn giải, tổng chỉ cộng phiếu đã ghi sổ; Sổ quỹ xếp thu trước chi; bản in đúng tên công ty; **điện thoại: mỗi dòng vật tư là một thẻ**, nút Ghi ở cuối. Cơ sở dữ liệu: PO tự tính lại trạng thái, % theo KL thiết kế mới, chặn lẫn dự án, chặn ghi đè khi hai người cùng sửa, khóa sổ gồm tiến độ (migration 020) |
+| v3.5 | 30/12/2026 | **Nhập liệu nhanh** (mục 4d2): Nhân bản phiếu / PO; Trả lại từ phiếu xuất; mục vừa dùng nằm đầu danh sách; giữ phiếu đang nhập dở; cảnh báo phiếu giống hệt; **tạo danh mục ngay trong phiếu**. Kho thêm tay là kho cấp hàng. Chỉ sửa web, không có migration mới |

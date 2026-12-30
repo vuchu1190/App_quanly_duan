@@ -10,6 +10,8 @@ import { fmtMoney, fmtQty, toISO } from '../../lib/format'
 import { rpc, sb, q, fetchAll } from '../../lib/supabase'
 import { VoucherFormKeys, enterToNext, focusLastRow, useEditMode, useSingleFlight } from '../../hotkeys'
 import { useBulkDelete } from '../../importui'
+import { clearDraft, draftKey, useDraft } from '../../lib/draft'
+import { PopupFoot } from '../../quickadd'
 import { assetDeleteOptions, holderOptions } from '../../lib/asset'
 
 let tmp = 0
@@ -33,13 +35,16 @@ export default function AssetVoucherForm() {
   const [assets, setAssets] = useState<any[]>([])
   const t = ASSET_TYPES[type]
   const [busy, setBusy] = useState(false)
-  const em = useEditMode({ isNew, onExit: () => nav('/assets/vouchers') })
+  const dkey = draftKey(session?.user.id, projectId, 'asset:' + type)      // phiếu mới đang nhập dở (v3.5)
+  const em = useEditMode({ isNew, onExit: () => { if (isNew) clearDraft(dkey); nav('/assets/vouchers') } })
+  const restored = useDraft({ keyName: dkey, isNew, dirty: em.dirty, form, lines, setLines, dates: ['date', 'handed_at'], onRestore: () => em.setDirty() })
 
   const load = async () => {
     if (!projectId) return
     const cards = await fetchAll(() => sb.from('assets').select('*').or(`project_id.eq.${projectId},transit_to_project_id.eq.${projectId}`).order('code').order('id'))
     setAssets(cards)
     if (isNew) {
+      if (restored.current) return
       form.setFieldsValue({ date: yearDefaultDate(year), handed_at: yearDefaultDate(year), images: [] })
       // Lập từ Sổ: các thẻ đã tích sẵn thành dòng, SL giao = cả thẻ
       const pre = (sp.get('cards') || '').split(',').filter(Boolean)
@@ -88,6 +93,7 @@ export default function AssetVoucherForm() {
     try {
       const r = await rpc('voucher_save', { p_kind: 'asset', p_id: v?.id ?? null, p_header: header, p_lines: rows, p_post: postMode })
       message.success(r.status === 'posted' ? 'Đã ghi sổ' : 'Đã lưu nháp')
+      if (isNew) clearDraft(dkey)
       if (isNew) nav('/assets/vouchers/' + r.id, { replace: true })
       else { em.stopEdit(); await load() }
     } catch (e: any) { message.error(e.message) } finally { setBusy(false) }
@@ -105,7 +111,9 @@ export default function AssetVoucherForm() {
       options={[{ value: 'new', label: 'Thẻ mới' }, { value: 'card', label: 'Thẻ đang đến' }]} /> },
     { title: 'Thẻ / danh mục', mOrder: 1, width: 320, render: (_: any, l: any) => l.mode === 'new'
       ? (posted && l.asset_id ? assets.find((a) => a.id === l.asset_id)?.code : <ItemSelect kinds={['CCDC', 'TS']} value={l.new_item_id} disabled={dis} style={{ width: 300 }} onChange={(val) => setLine(l.key, { new_item_id: val })} />)
-      : <Select showSearch optionFilterProp="label" value={l.asset_id} disabled={dis} style={{ width: 320 }} placeholder="Chọn thẻ" options={cardOptions(l.asset_id)} onChange={(val) => setLine(l.key, { asset_id: val })} /> },
+      : <Select showSearch optionFilterProp="label" value={l.asset_id} disabled={dis} style={{ width: 320 }} placeholder="Chọn thẻ"
+          popupRender={(menu) => <PopupFoot menu={menu} can={isNew && type === 'GIAO' && canEditPerm} label="Tạo thẻ mới (phiếu này được giữ lại)" onAdd={() => nav('/assets/card/new?back=' + encodeURIComponent('/assets/vouchers/new?type=GIAO'))} />}
+          options={cardOptions(l.asset_id)} onChange={(val) => setLine(l.key, { asset_id: val })} /> },
     type === 'NHAN' && { title: 'Mã thẻ (để trống: tự sinh)', render: (_: any, l: any) => l.mode === 'new' && <Input value={l.new_code} disabled={dis} onChange={(e) => setLine(l.key, { new_code: e.target.value })} style={{ width: 150 }} /> },
     type === 'NHAN' && { title: 'Serial', render: (_: any, l: any) => l.mode === 'new' && <Input value={l.new_serial} disabled={dis} onChange={(e) => setLine(l.key, { new_serial: e.target.value })} style={{ width: 120 }} /> },
     type === 'NHAN' && { title: 'SL', render: (_: any, l: any) => l.mode === 'new' && <NumInput value={l.new_qty} min={1} disabled={dis} onChange={(val) => setLine(l.key, { new_qty: val })} style={{ width: 70 }} /> },

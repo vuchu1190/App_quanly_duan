@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { App as AntApp, Button, Divider, Form, Grid, Image, Input, InputNumber, Modal, Select, Space, Table, Tag, TreeSelect, Typography, Upload } from 'antd'
+import { App as AntApp, Button, Form, Grid, Image, Input, InputNumber, Modal, Select, Space, Table, Tag, TreeSelect, Typography, Upload } from 'antd'
 import type { InputNumberProps, TableColumnType, TableProps } from 'antd'
-import { PlusOutlined, FileExcelOutlined, PrinterOutlined, UploadOutlined } from '@ant-design/icons'
+import { ClockCircleOutlined, CopyOutlined, PlusOutlined, FileExcelOutlined, PrinterOutlined, UploadOutlined } from '@ant-design/icons'
 import { useApp, useLookups } from './context'
 import { sb, q, rpc } from './lib/supabase'
 import { STATUS, ITEM_KINDS, ITEM_CATS } from './lib/constants'
@@ -14,6 +14,8 @@ import { signedUrls, uploadFile } from './lib/files'
 import { norm } from './lib/importer'
 import { cmp, levelName } from './lib/tree'
 import { useConfirmLeave, useSingleFlight } from './hotkeys'
+import { useRecent } from './lib/recent'
+import { CatalogSelect, PopupFoot, QuickWiModal } from './quickadd'
 
 export function StatusTag({ status, map = STATUS }: { status: string; map?: Record<string, { text: string; color: string }> }) {
   const s = map[status] || { text: status, color: 'default' }
@@ -89,39 +91,41 @@ export function ExcelButton({ name, cols, rows }: { name: string; cols: XCol[]; 
   return <Button icon={<FileExcelOutlined />} onClick={() => exportExcel(name, cols, rows)}>Xuất Excel</Button>
 }
 
+/** Đánh dấu mục vừa dùng trong danh sách chọn (v3.5) */
+export const RecentMark = () => <ClockCircleOutlined title="Vừa dùng gần đây" style={{ color: '#8a958d', marginInlineEnd: 6, fontSize: 12 }} />
+/** Nút Nhân bản phiếu đang xem → phiếu mới giống hệt, ngày hôm nay (v3.5) */
+export const CopyButton = ({ onClick }: { onClick: () => void }) => <Button icon={<CopyOutlined />} onClick={onClick} title="Tạo phiếu mới giống phiếu này, ngày hôm nay">Nhân bản</Button>
+
 // ---------- Ô chọn danh mục: gõ mã hoặc tên, dòng cuối "+ Thêm mới" ----------
 export function ItemSelect({ value, onChange, kinds = ['VT'], disabled, style, onlyIds }: {
   value?: string; onChange?: (v: string, item?: any) => void; kinds?: string[]; disabled?: boolean; style?: any; onlyIds?: string[]
 }) {
   const { items, unitName } = useLookups()
   const { perm } = useApp()
-  const [open, setOpen] = useState(false)
+  const [add, setAdd] = useState<string | null>(null)     // tên đang gõ khi bấm Thêm mới
+  const [pop, setPop] = useState(false)
+  const text = useRef('')
+  const recent = useRecent('item')
   const opts = useMemo(() => items
     .filter((i) => kinds.includes(i.kind) && (i.active || i.id === value) && (!onlyIds || onlyIds.includes(i.id)))
     .map((i) => ({ value: i.id, label: `${i.code} – ${i.name}`, search: `${i.code} ${i.name}`.toLowerCase(), unit: unitName(i.unit_id) })), [items, kinds, value, onlyIds, unitName])
   return (
     <>
       <Select
-        showSearch value={value} disabled={disabled} style={{ minWidth: 220, ...style }} placeholder="Gõ mã hoặc tên"
-        options={opts}
+        open={pop} onOpenChange={setPop} showSearch value={value} disabled={disabled} style={{ minWidth: 220, ...style }} placeholder="Gõ mã hoặc tên"
+        options={recent.first(opts)} onSearch={(s) => { text.current = s }}
         filterOption={(input, o: any) => o.search.includes(input.toLowerCase())}
-        optionRender={(o: any) => <span>{o.label} <Typography.Text type="secondary">({o.data.unit})</Typography.Text></span>}
+        optionRender={(o: any) => <span>{recent.isRecent(o.value) && <RecentMark />}{o.label} <Typography.Text type="secondary">({o.data.unit})</Typography.Text></span>}
         onChange={(v) => onChange?.(v, items.find((i) => i.id === v))}
-        popupRender={(menu) => (
-          <>
-            {menu}
-            {perm('catalog', 'edit') && !onlyIds && (<><Divider style={{ margin: '4px 0' }} />
-              <Button type="link" icon={<PlusOutlined />} onClick={() => setOpen(true)}>Thêm mới</Button></>)}
-          </>
-        )}
+        popupRender={(menu) => <PopupFoot menu={menu} can={perm('catalog', 'edit') && !onlyIds} onAdd={() => { setPop(false); setAdd(text.current) }} path="/catalog/items" />}
       />
-      {open && <ItemModal kinds={kinds} onClose={(it) => { setOpen(false); if (it) onChange?.(it.id, it) }} quick />}
+      {add !== null && <ItemModal kinds={kinds} name={add} onClose={(it) => { setAdd(null); if (it) onChange?.(it.id, it) }} quick />}
     </>
   )
 }
 
 // Form vật tư / CCDC / tài sản (popup tạo nhanh dùng chung)
-export function ItemModal({ record, kinds, onClose, quick, readOnly, canEdit }: { record?: any; kinds?: string[]; onClose: (saved?: any) => void; quick?: boolean; readOnly?: boolean; canEdit?: boolean }) {
+export function ItemModal({ record, kinds, onClose, quick, readOnly, canEdit, name: initName }: { record?: any; name?: string; kinds?: string[]; onClose: (saved?: any) => void; quick?: boolean; readOnly?: boolean; canEdit?: boolean }) {
   const { units, items, reload } = useLookups()
   const { message } = AntApp.useApp()
   const [form] = Form.useForm()
@@ -161,7 +165,7 @@ export function ItemModal({ record, kinds, onClose, quick, readOnly, canEdit }: 
   useEffect(() => { keys.current = { save, close, edit, editing } })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (document.querySelector('.ant-modal-confirm')) return
+      if (document.querySelector('.ant-modal-confirm, .quick-add')) return
       const k = keys.current
       if (e.key === 'Escape') {
         if ((e.target as HTMLElement)?.getAttribute?.('aria-expanded') === 'true') return
@@ -180,7 +184,7 @@ export function ItemModal({ record, kinds, onClose, quick, readOnly, canEdit }: 
         {!editing && canEdit !== false && rec?.id && <Button onClick={edit}>Sửa <span className="kbd">F2</span></Button>}
         {editing && <Button type="primary" loading={saving} onClick={save}>Ghi <span className="kbd">F3</span></Button>}
       </Space>}>
-      <Form form={form} layout="vertical" disabled={!editing} onValuesChange={() => setDirty(true)} initialValues={rec || { kind: kinds?.[0] || 'VT', unit_id: m2, category: 'CHINH', images: [] }}>
+      <Form form={form} layout="vertical" disabled={!editing} onValuesChange={() => setDirty(true)} initialValues={rec || { name: initName || undefined, kind: kinds?.[0] || 'VT', unit_id: m2, category: 'CHINH', images: [] }}>
         <Form.Item name="kind" label="Loại" rules={[{ required: true }]}>
           <Select disabled={!!rec?.id || (kinds && kinds.length === 1)} options={Object.entries(ITEM_KINDS).filter(([k]) => !kinds || kinds.includes(k)).map(([value, label]) => ({ value, label }))} />
         </Form.Item>
@@ -189,7 +193,7 @@ export function ItemModal({ record, kinds, onClose, quick, readOnly, canEdit }: 
           extra={similar.length > 0 && <span style={{ color: '#d46b08' }}>Có mã gần giống: {similar.map((s) => s.code + ' ' + s.name).join('; ')}</span>}><Input /></Form.Item>
         <Space style={{ display: 'flex' }} align="start">
           <Form.Item name="unit_id" label="Đơn vị tính" rules={[{ required: true }]} style={{ minWidth: 140 }}>
-            <Select options={units.filter((u) => u.active).map((u) => ({ value: u.id, label: u.name }))} />
+            <CatalogSelect kind="units" disabled={!editing} />
           </Form.Item>
           {kind === 'VT' && <Form.Item name="category" label="Phân loại" rules={[{ required: true }]} style={{ minWidth: 140 }}>
             <Select options={Object.entries(ITEM_CATS).map(([value, label]) => ({ value, label }))} />
@@ -326,14 +330,21 @@ export function WiPicker({ value, onChange, disabled, style, placeholder = 'Gõ 
   value?: string; onChange?: (wiId?: string, wi?: any) => void; disabled?: boolean; style?: any; placeholder?: string
 }) {
   const { workItems, tree, wiById } = useLookups()
+  const { perm } = useApp()
+  const recent = useRecent('wi')
+  const text = useRef('')
+  const [add, setAdd] = useState<string | null>(null)
+  const [pop, setPop] = useState(false)
   const opts = useMemo(() => workItems.filter((w) => w.active || w.id === value).map((w) => {
     const path = tree.path(w.zone_id)
     return { value: w.id, label: `${w.name} · ${path}`, name: w.name, path, search: norm(`${w.code} ${w.name} ${path} ${tree.codePath(w.zone_id).replace(/\./g, ' ')}`) }
   }), [workItems, tree, value])
-  return <Select showSearch allowClear value={value} disabled={disabled} style={{ minWidth: 260, ...style }} placeholder={placeholder} options={opts} popupMatchSelectWidth={false}
+  return <><Select open={pop} onOpenChange={setPop} showSearch allowClear value={value} disabled={disabled} style={{ minWidth: 260, ...style }} placeholder={placeholder} options={recent.first(opts)} popupMatchSelectWidth={false}
     filterOption={(input, o: any) => norm(input).split(' ').every((t) => o.search.includes(t))}
-    optionRender={(o: any) => <div><b>{o.data.name}</b><div style={{ fontSize: 12, color: '#595959' }}>{o.data.path}</div></div>}
+    optionRender={(o: any) => <div>{recent.isRecent(o.value) && <RecentMark />}<b>{o.data.name}</b><div style={{ fontSize: 12, color: '#595959' }}>{o.data.path}</div></div>}
+    onSearch={(s) => { text.current = s }} popupRender={(menu) => <PopupFoot menu={menu} can={perm('zone', 'edit')} onAdd={() => { setPop(false); setAdd(text.current) }} label="Thêm hạng mục, vị trí" path="/catalog/projects" />}
     onChange={(v) => onChange?.(v, v ? wiById(v) : undefined)} />
+    {add !== null && <QuickWiModal name={add} onClose={(w) => { setAdd(null); if (w) onChange?.(w.id, w) }} />}</>
 }
 
 // Lọc hạng mục theo tên, xuyên mọi vị trí (ví dụ tất cả "Sàn WC" của cả tháp)

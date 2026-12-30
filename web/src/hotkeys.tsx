@@ -121,6 +121,7 @@ export function enterToNext(onLast?: (box: HTMLElement) => void) {
   return (e: KeyboardEvent<HTMLElement>) => {
     if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return
     const t = e.target as HTMLInputElement
+    if (!e.currentTarget.contains(t)) return          // Enter trong hộp thoại mở từ form: để hộp tự xử lý
     if (t.tagName !== 'INPUT' || t.getAttribute('aria-expanded') === 'true') return
     if (t.type === 'checkbox' || t.type === 'radio') return
     e.preventDefault(); e.stopPropagation()

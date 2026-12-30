@@ -91,3 +91,14 @@ export const MODULES: { key: string; label: string; acts: Act[]; note?: string }
   { key: 'lock', label: 'Khóa sổ', acts: ['view', 'edit'] },
   { key: 'system', label: 'Hệ thống (Nhật ký, Đánh số phiếu)', acts: ['view', 'edit'], note: 'Người dùng & phân quyền: chỉ Quản trị' },
 ]
+
+// ---------- Danh mục khác (v3.5 dùng chung cho màn Danh mục khác và hộp Thêm nhanh trong phiếu) ----------
+export type CatalogField = { key: string; title: string; type?: 'parent' }
+// defaults: giá trị ghi kèm khi thêm mới. Kho thêm tay là kho cấp hàng (Kho tổng); kho dự án do app tự tạo theo dự án.
+export const SMALL_CATALOGS: { key: string; table: string; label: string; data: string; fields: CatalogField[]; adminOnly?: boolean; defaults?: Record<string, any> }[] = [
+  { key: 'units', table: 'units', label: 'Đơn vị tính', data: 'units', fields: [{ key: 'code', title: 'Mã' }, { key: 'name', title: 'Tên' }] },
+  { key: 'crews', table: 'crews', label: 'Tổ đội thi công', data: 'crews', fields: [{ key: 'code', title: 'Mã' }, { key: 'name', title: 'Tên' }, { key: 'leader', title: 'Tổ trưởng' }, { key: 'phone', title: 'Điện thoại' }] },
+  { key: 'reasons', table: 'cancel_reasons', label: 'Lý do hủy', data: 'reasons', fields: [{ key: 'code', title: 'Mã' }, { key: 'name', title: 'Tên' }] },
+  { key: 'exp', table: 'expense_categories', label: 'Danh mục chi phí', data: 'expenseCats', fields: [{ key: 'parent_id', title: 'Nhóm', type: 'parent' }, { key: 'code', title: 'Mã' }, { key: 'name', title: 'Tên' }] },
+  { key: 'wh', table: 'warehouses', label: 'Kho', data: 'warehouses', fields: [{ key: 'code', title: 'Mã' }, { key: 'name', title: 'Tên' }], adminOnly: true, defaults: { kind: 'central' } },
+]

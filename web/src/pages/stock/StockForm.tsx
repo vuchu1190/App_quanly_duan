@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Alert, App as AntApp, Button, Col, DatePicker, Form, Input, Row, Select, Space, Table, Tag, Typography } from 'antd'
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
+import { DeleteOutlined, PlusOutlined, RollbackOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { outsideYear, useApp, useLookups, yearDefaultDate } from '../../context'
-import { AuditFooter, ImageField, ItemSelect, LinesFoot, LinesTable, NumInput, PageHeader, StatusTag, VoucherActions, WiPicker, useMonthLocked } from '../../components'
+import { AuditFooter, CopyButton, ImageField, ItemSelect, LinesFoot, LinesTable, NumInput, PageHeader, StatusTag, VoucherActions, WiPicker, useMonthLocked } from '../../components'
 import { STOCK_TYPES } from '../../lib/constants'
 import { fmtQty, toISO } from '../../lib/format'
 import { rpc, sb, q, fetchAll } from '../../lib/supabase'
 import { VoucherFormKeys, enterToNext, focusLastRow, useEditMode, useSingleFlight } from '../../hotkeys'
 import { useBulkDelete } from '../../importui'
-import { fetchBalance, negativeItems, sameCentralNo, stockDelta, stockDeleteOptions } from '../../lib/stock'
+import { fetchBalance, negativeItems, sameCentralNo, sameContent, stockDelta, stockDeleteOptions } from '../../lib/stock'
 import { lineSupply } from '../../lib/po'
+import { useRecent } from '../../lib/recent'
+import { CatalogSelect } from '../../quickadd'
+import { clearDraft, draftKey, useDraft } from '../../lib/draft'
 
 let tmp = 0
 const blank = (prev?: any) => ({ key: 'n' + ++tmp, item_id: undefined, qty: undefined, po_line_id: undefined, zone_id: prev?.zone_id, work_item_id: prev?.work_item_id, note: '' })
@@ -22,7 +25,7 @@ export default function StockForm() {
   const isNew = id === 'new'
   const { projectId, project, perm, session, isAdmin, year } = useApp()
   const back = sp.get('back')        // mở từ Số dư đầu kỳ: Esc / sau khi ghi quay lại đó
-  const { crews, reasons, itemById, unitName, wiById, tree, itemLabel } = useLookups()
+  const { itemById, unitName, wiById, tree, itemLabel, userName } = useLookups()
   const { message, modal } = AntApp.useApp()
   const nav = useNavigate()
   const [form] = Form.useForm()
@@ -35,8 +38,11 @@ export default function StockForm() {
   const [crewIssued, setCrewIssued] = useState<any[]>([])
   const [orig, setOrig] = useState<any[]>([])          // dòng đang lưu của phiếu (để tính tồn khi sửa phiếu đã ghi sổ)
   const [busy, setBusy] = useState(false)
-  const em = useEditMode({ isNew, onExit: () => nav(back || '/stock?type=' + type) })
+  const dkey = draftKey(session?.user.id, projectId, 'stock:' + type)      // phiếu mới đang nhập dở (v3.5)
+  const em = useEditMode({ isNew, onExit: () => { if (isNew) clearDraft(dkey); nav(back || '/stock?type=' + type) } })
   const setDirty = (_?: boolean) => em.setDirty()
+  const restored = useDraft({ keyName: dkey, isNew, dirty: em.dirty, form, lines, setLines, onRestore: () => em.setDirty() })
+  const recCrew = useRecent('crew'), recItem = useRecent('item'), recWi = useRecent('wi')
   // Ghi (F3) theo trạng thái chọn: Ghi sổ (mặc định với phiếu mới) hoặc Nháp. Phiếu mới bằng F4 kế thừa từ phiếu đang xem (?st=draft).
   const [postMode, setPostMode] = useState(isNew && sp.get('st') !== 'draft')
   const poId = Form.useWatch('po_id', form)
@@ -54,9 +60,11 @@ export default function StockForm() {
     ])
     setPoLines(pl); setPos(ps)
     if (isNew) {
-      const po = sp.get('po')
+      if (restored.current) return
+      const po = sp.get('po'), src = sp.get('copy') || sp.get('from')
       form.setFieldsValue({ date: yearDefaultDate(year), images: [], po_id: po || undefined })
       if (po) fillFromPo(po, pl)
+      if (src) await fillFromVoucher(src, !!sp.get('from'), pl, ps)
       return
     }
     const x = await q(sb.from('stock_vouchers').select('*').eq('id', id).single())
@@ -85,6 +93,31 @@ export default function StockForm() {
     if (!rows.length) message.info('PO không còn dòng nào thiếu')
   }
 
+  /**
+   * v3.5 Nhân bản (?copy=) : chép tổ đội, lý do, người giao / nhận, diễn giải, các dòng. Không chép số phiếu Tổng kho, ảnh; PO đã đóng thì bỏ.
+   * Trả lại từ phiếu xuất (?from=): tổ đội + vật tư + hạng mục, số lượng để trống; dòng không gõ số thì bỏ qua khi ghi.
+   */
+  const fillFromVoucher = async (src: string, asReturn: boolean, pl: any[], ps: any[]) => {
+    const x = await q(sb.from('stock_vouchers').select('*').eq('id', src).single())
+    const ls = await q<any[]>(sb.from('stock_lines').select('*').eq('voucher_id', src).order('sort'))
+    if (restored.current) return
+    if (asReturn) {
+      form.setFieldsValue({ crew_id: x.crew_id, description: `Trả lại từ phiếu xuất ${x.no ?? ''}`.trim() })
+      const seen = new Set<string>()
+      setLines(ls.filter((l) => { const k = l.item_id + '|' + l.work_item_id; return !seen.has(k) && !!seen.add(k) })
+        .map((l) => ({ ...blank(), item_id: l.item_id, zone_id: l.zone_id, work_item_id: l.work_item_id, optional: true })))
+      return
+    }
+    const po = ps.some((p) => p.id === x.po_id) ? x.po_id : undefined
+    form.setFieldsValue({ po_id: po, crew_id: x.crew_id ?? undefined, cancel_reason_id: x.cancel_reason_id ?? undefined, reason: x.reason ?? undefined,
+      deliverer: x.deliverer ?? undefined, receiver: x.receiver ?? undefined, description: x.description ?? undefined })
+    setLines(ls.map((l) => {
+      const keep = l.po_line_id && (x.type !== 'NK' || po) && pl.some((p) => p.id === l.po_line_id)
+      const inPo = x.type !== 'NK' || keep            // hàng nhập: vị trí đi theo dòng PO
+      return { ...blank(), item_id: l.item_id, qty: Number(l.qty), po_line_id: keep ? l.po_line_id : undefined, zone_id: inPo ? l.zone_id : undefined, work_item_id: inPo ? l.work_item_id : undefined, note: l.note ?? '' }
+    }))
+  }
+
   const canEditPerm = type === 'DK' ? isAdmin || perm('system', 'edit') : perm('stock', 'edit')
   const locked = useMonthLocked(projectId, v?.date)
   // v2.6: phiếu Nháp và Đã ghi sổ đều sửa được bằng F2 (phiếu Đã hủy thì không)
@@ -103,23 +136,27 @@ export default function StockForm() {
   const delta = editable ? deltaNow() : new Map<string, number>()
   const negNow = negativeItems(balance, delta)
   const negText = (list: ReturnType<typeof negativeItems>) => list.map((x) => `${itemLabel(x.item_id)}: tồn ${fmtQty(x.before)} → còn ${fmtQty(x.after)}`)
+  // Phiếu trả lại: tổ đội còn giữ bao nhiêu ở hạng mục này = đã nhận − đã trả ở các phiếu khác
+  const received = (l: any) => crewIssued.filter((m) => m.item_id === l.item_id && m.work_item_id === l.work_item_id && m.voucher_id !== v?.id)
+    .reduce((s, m) => s + (m.type === 'XK' ? 1 : -1) * Number(m.qty), 0)
   const warn = (l: any): string | null => {
     if (!l.qty) return null
     if (type === 'NK' && l.po_line_id) { const r = remaining(plById.get(l.po_line_id)); if (l.qty > r) return `Vượt số còn thiếu của PO (${fmtQty(r)})` }
     if (type === 'TL' && crewId && l.work_item_id) {
-      // Đã nhận − đã trả ở phiếu khác; cộng các dòng cùng vật tư + hạng mục của phiếu này
-      const same = (m: any) => m.item_id === l.item_id && m.work_item_id === l.work_item_id
-      const got = crewIssued.filter((m) => same(m) && m.voucher_id !== v?.id).reduce((s, m) => s + (m.type === 'XK' ? 1 : -1) * Number(m.qty), 0)
-      if (lines.filter(same).reduce((s, x) => s + (Number(x.qty) || 0), 0) > got + 0.0001) return `Trả nhiều hơn số tổ đội đã nhận cho hạng mục này (${fmtQty(got)})`
+      const got = received(l)
+      if (lines.filter((x) => x.item_id === l.item_id && x.work_item_id === l.work_item_id).reduce((s, x) => s + (Number(x.qty) || 0), 0) > got + 0.0001) return `Trả nhiều hơn số tổ đội đã nhận cho hạng mục này (${fmtQty(got)})`
     }
     return null
   }
 
+  // Dòng có nội dung. Dòng điền sẵn từ phiếu xuất (optional) chưa gõ số lượng thì bỏ qua
+  const filled = () => lines.filter((l) => (l.item_id || l.qty) && !(l.optional && !(l.qty > 0)))
   // v2.6: lưu + ghi sổ / để Nháp trong một lần (hàm voucher_save). Phiếu đã ghi sổ: DB tự bỏ ghi → lưu → ghi lại; lỗi thì giữ nguyên phiếu cũ.
   const doSave = async () => {
     let h: any
     try { h = await form.validateFields() } catch { return }
-    const valid = lines.filter((l) => l.item_id || l.qty)
+    const valid = filled()
+    if (!valid.length && lines.some((l) => l.optional)) { message.error('Gõ số lượng trả ít nhất 1 dòng'); return }
     const bad = valid.findIndex((l) => !l.item_id || !(l.qty > 0))
     if (bad >= 0) { message.error(`Dòng ${bad + 1}: cần chọn vật tư và số lượng > 0`); return }
     const header: any = { ...h, date: toISO(h.date), type, project_id: v?.project_id ?? projectId, warehouse_id: wh, updated_at: v?.updated_at }
@@ -134,6 +171,8 @@ export default function StockForm() {
     try {
       const r = await rpc('voucher_save', { p_kind: 'stock', p_id: v?.id ?? null, p_header: header, p_lines: rows, p_post: postMode })
       message.success(r.status === 'posted' ? 'Đã ghi sổ' : 'Đã lưu nháp')
+      if (isNew) clearDraft(dkey)
+      recCrew.remember([header.crew_id]); recItem.remember(rows.map((l) => l.item_id)); if (['XK', 'TL'].includes(type)) recWi.remember(rows.map((l) => l.work_item_id))
       if (isNew) nav('/stock/' + r.id + (back ? '?back=' + encodeURIComponent(back) : ''), { replace: true })
       else { em.stopEdit(); await load() }
     } catch (e: any) { message.error(e.message) } finally { setBusy(false) }
@@ -149,6 +188,7 @@ export default function StockForm() {
       asks.push(...negText(negativeItems(bal, deltaNow())))
       const cn = String(h.central_no ?? '').trim()
       if (type === 'NK' && cn) asks.push(...await sameCentralNo(projectId!, cn, v?.id))
+      if (isNew && type !== 'DK') asks.push(...await sameContent(projectId!, type, toISO(h.date)!, h.crew_id, filled().filter((l) => l.item_id && l.qty > 0), userName))
     } catch (e: any) { message.error(e.message); return }
     if (type === 'TL') lines.forEach((l, i) => { const w = warn(l); if (w) asks.push(`Dòng ${i + 1}: ${w}`) })
     if (!asks.length) return doSave()
@@ -186,6 +226,7 @@ export default function StockForm() {
       <Select showSearch allowClear optionFilterProp="label" value={l.po_line_id} disabled={dis || !l.item_id} style={{ width: 300 }} placeholder="Chọn dòng PO"
         options={poLines.filter((p) => p.item_id === l.item_id && Number(p.supplied) > 0).map((p) => ({ value: p.id, label: plLabel(p) }))}
         onChange={(pid) => setLine(l.key, { po_line_id: pid })} />) },
+    type === 'TL' && { title: 'Tổ đội còn giữ', mOrder: 6, mHalf: true, align: 'right', render: (_: any, l: any) => (crewId && l.item_id && l.work_item_id ? fmtQty(received(l)) : '') },
     ['XK', 'TL'].includes(type) && { title: 'Vị trí – Hạng mục *', mOrder: 3, width: 320, render: (_: any, l: any) => <WiPicker value={l.work_item_id} disabled={dis} style={{ width: 320 }} onChange={(w, x) => setLine(l.key, { work_item_id: w, zone_id: x?.zone_id })} /> },
     type === 'NK' && { title: 'Vị trí · Hạng mục', mOrder: 3, render: (_: any, l: any) => l.zone_id && `${tree.path(l.zone_id)} · ${wiById(l.work_item_id)?.name ?? ''}` },
     { title: 'Ghi chú (số tấm, lô / màu vân)', render: (_: any, l: any) => <Input value={l.note} disabled={dis} onChange={(e) => setLine(l.key, { note: e.target.value })} style={{ minWidth: 140 }} /> },
@@ -198,6 +239,8 @@ export default function StockForm() {
     <div className="panel">
       <PageHeader title={v?.no ? `${t.label} ${v.no}` : v ? `${t.label} (Nháp – chưa có số)` : t.label + ' mới'} sub={`${t.flow}${t.approval ? ' · cần Chỉ huy trưởng duyệt' : ''}`} extra={<>
         {v && <StatusTag status={v.status} />}
+        {v && !em.editing && v.type === 'XK' && v.status === 'posted' && canEditPerm && <Button icon={<RollbackOutlined />} onClick={() => nav(`/stock/new?type=TL&from=${v.id}`)} title="Lập phiếu trả lại kho, điền sẵn tổ đội, vật tư, hạng mục">Trả lại</Button>}
+        {v && !em.editing && v.type !== 'DK' && canEditPerm && <CopyButton onClick={() => nav(`/stock/new?type=${v.type}&copy=${v.id}`)} />}
         {v && <VoucherActions rpcName="stock_action" record={v} module={type === 'DK' ? 'system' : 'stock'} editing={em.editing} onDone={load} printUrl={`/print/stock/${v.id}`} />}
       </>} />
       <VoucherFormKeys editing={editable} canEdit={canEdit} editHint={editHint} onEdit={startEdit} postMode={postMode} setPostMode={setPostMode}
@@ -215,10 +258,10 @@ export default function StockForm() {
           </Form.Item></Col>}
           {type === 'NK' && <Col xs={12} md={4}><Form.Item name="central_no" label="Số phiếu xuất Tổng kho"><Input /></Form.Item></Col>}
           {['XK', 'TL'].includes(type) && <Col xs={24} md={6}><Form.Item name="crew_id" label="Tổ đội *" rules={[{ required: true, message: 'Chọn tổ đội' }]}>
-            <Select showSearch optionFilterProp="label" options={crews.filter((c) => c.active).map((c) => ({ value: c.id, label: c.name }))} /></Form.Item></Col>}
+            <CatalogSelect kind="crews" id="crew_id" disabled={dis} /></Form.Item></Col>}
           {type === 'TT' && <Col xs={24} md={8}><Form.Item name="reason" label="Lý do trả *" rules={[{ required: true, message: 'Ghi lý do' }]}><Input /></Form.Item></Col>}
           {type === 'XH' && <Col xs={24} md={6}><Form.Item name="cancel_reason_id" label="Lý do hủy *" rules={[{ required: true, message: 'Chọn lý do' }]}>
-            <Select options={reasons.filter((r) => r.active).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item></Col>}
+            <CatalogSelect kind="reasons" id="cancel_reason_id" disabled={dis} /></Form.Item></Col>}
           <Col xs={12} md={4}><Form.Item name="deliverer" label="Người giao"><Input /></Form.Item></Col>
           <Col xs={12} md={4}><Form.Item name="receiver" label="Người nhận"><Input /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="description" label="Diễn giải"><Input /></Form.Item></Col>

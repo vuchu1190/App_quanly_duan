@@ -7,6 +7,7 @@ import { DataTable, ImageField, NoProject, NumInput, PageHeader, Thumbs, WiPicke
 import { fmtDate, fmtDateTime, fmtPct, fmtQty, toISO } from '../../lib/format'
 import { pctColor } from '../../lib/progress'
 import { fetchAll, q, sb } from '../../lib/supabase'
+import { useRecent } from '../../lib/recent'
 
 // Cập nhật tiến độ thi công: chọn phân khu → hạng mục → nhập KL lũy kế (hoặc %) → ảnh → Gửi.
 // Không cần duyệt. Chỉ huy trưởng sửa / xóa được, mọi thay đổi vào nhật ký.
@@ -49,6 +50,7 @@ export default function ProgressUpdate() {
   const preview = hasDesign && qty !== undefined && qty !== null ? (Number(qty) / Number(wi.design_qty)) * 100 : null
 
   const once = useSingleFlight()
+  const recWi = useRecent('wi')
   const submit = () => once(doSubmit)
   const doSubmit = async () => {
     let v: any
@@ -59,7 +61,7 @@ export default function ProgressUpdate() {
         project_id: projectId, zone_id: v.zone_id, work_item_id: v.work_item_id, date: toISO(v.date),
         qty_done: hasDesign ? v.qty_done : null, pct: hasDesign ? null : v.pct, note: v.note || null, images: v.images || [],
       }))
-      message.success('Đã cập nhật tiến độ')
+      message.success('Đã cập nhật tiến độ'); recWi.remember([v.work_item_id])
       form.setFieldsValue({ work_item_id: undefined, qty_done: undefined, pct: undefined, note: undefined, images: [] })
       setTick((t) => t + 1)
     } catch (e: any) { message.error(e.message) } finally { setBusy(false) }
