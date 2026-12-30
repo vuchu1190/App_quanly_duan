@@ -14,7 +14,7 @@ const LABEL: Record<HotKey, string> = { F1: 'Xem', F2: 'Sửa', F3: 'Ghi', F4: '
 export const ROW_SELECTED_BG = '#dcefe1'
 
 // Đang có hộp thoại / ngăn kéo mở → phím tắt của trang không chạy (để hộp thoại tự xử lý Enter / Esc)
-export const overlayOpen = () => !!document.querySelector('.ant-modal-wrap:not([style*="display: none"]), .ant-drawer-open, .ant-picker-dropdown:not(.ant-picker-dropdown-hidden)')
+const overlayOpen = () => !!document.querySelector('.ant-modal-wrap:not([style*="display: none"]), .ant-drawer-open, .ant-picker-dropdown:not(.ant-picker-dropdown-hidden)')
 // Con trỏ đang ở ô nhập → mũi tên / Space / Enter là của ô nhập
 const typing = (el: EventTarget | null) => {
   const t = el as HTMLElement | null
@@ -23,7 +23,7 @@ const typing = (el: EventTarget | null) => {
 }
 
 /** Gắn phím F trên cả trang. Hàm luôn đọc bản mới nhất nên không phải khai báo phụ thuộc. */
-export function useHotkeys(map: Partial<Record<HotKey, (() => void) | null | undefined | false>>) {
+function useHotkeys(map: Partial<Record<HotKey, (() => void) | null | undefined | false>>) {
   const ref = useRef(map)
   useEffect(() => { ref.current = map })
   useEffect(() => {
@@ -135,7 +135,7 @@ export function enterToNext(onLast?: (box: HTMLElement) => void) {
 }
 const fields = (box: HTMLElement) => Array.from(box.querySelectorAll<HTMLInputElement>('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([disabled])'))
   .filter((el) => el.offsetParent !== null && (!el.readOnly || el.getAttribute('role') === 'combobox'))
-export const focusField = (el: HTMLInputElement) => { el.focus(); if (!el.readOnly) el.select() }
+const focusField = (el: HTMLInputElement) => { el.focus(); if (!el.readOnly) el.select() }
 /** Sau khi thêm dòng: đưa con trỏ vào ô đầu của dòng cuối bảng nằm trong box */
 export const focusLastRow = (box: HTMLElement, tableSelector = '.lines-table') => setTimeout(() => {
   const rows = box.querySelectorAll(`${tableSelector} tbody tr.ant-table-row, ${tableSelector} .line-card`)

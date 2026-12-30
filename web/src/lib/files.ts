@@ -1,7 +1,7 @@
 import { sb, viError } from './supabase'
 
 // Nén ảnh còn khoảng 1.600 px cạnh dài trước khi tải lên (ảnh điện thoại thường 4-8 MB → vài trăm KB)
-export async function compressImage(file: File, maxSide = 1600): Promise<Blob> {
+async function compressImage(file: File, maxSide = 1600): Promise<Blob> {
   if (!file.type.startsWith('image/')) return file
   const bmp = await createImageBitmap(file)
   const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height))

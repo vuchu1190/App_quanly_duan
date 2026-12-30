@@ -5,22 +5,14 @@ export const STATUS: Record<string, { text: string; color: string }> = {
   cancelled: { text: 'Đã hủy', color: 'default' },
 }
 
-export const ROLES: Record<string, string> = {
-  QS: 'QS',
-  CBKT: 'Cán bộ kỹ thuật',
-  CHT: 'Chỉ huy trưởng',
-  THU_QUY: 'Thủ quỹ',
-  KE_TOAN: 'Kế toán công ty',
-}
-
 // 5 luồng kho (quy tắc dự án) + tồn đầu kỳ (Quản trị, một lần)
-export const STOCK_TYPES: Record<string, { label: string; short: string; flow: string; approval: boolean; form: '01-VT' | '02-VT'; sign: 1 | -1 }> = {
-  NK: { label: 'Phiếu nhập kho dự án', short: 'Nhập kho', flow: 'Kho tổng → Kho dự án', approval: false, form: '01-VT', sign: 1 },
-  XK: { label: 'Phiếu xuất thi công', short: 'Xuất thi công', flow: 'Kho dự án → Thi công (vị trí – hạng mục)', approval: false, form: '02-VT', sign: -1 },
-  TL: { label: 'Phiếu trả lại kho dự án', short: 'Trả lại kho DA', flow: 'Thi công → Kho dự án (kể cả hàng lỗi)', approval: false, form: '01-VT', sign: 1 },
-  TT: { label: 'Phiếu trả kho tổng', short: 'Trả kho tổng', flow: 'Kho dự án → Kho tổng', approval: false, form: '02-VT', sign: -1 },
-  XH: { label: 'Phiếu xuất hủy', short: 'Xuất hủy', flow: 'Kho dự án → Hủy', approval: false, form: '02-VT', sign: -1 },
-  DK: { label: 'Phiếu tồn đầu kỳ', short: 'Tồn đầu kỳ', flow: 'Số tồn khi bắt đầu dùng app', approval: false, form: '01-VT', sign: 1 },
+export const STOCK_TYPES: Record<string, { label: string; short: string; flow: string; form: '01-VT' | '02-VT'; sign: 1 | -1 }> = {
+  NK: { label: 'Phiếu nhập kho dự án', short: 'Nhập kho', flow: 'Kho tổng → Kho dự án', form: '01-VT', sign: 1 },
+  XK: { label: 'Phiếu xuất thi công', short: 'Xuất thi công', flow: 'Kho dự án → Thi công (vị trí – hạng mục)', form: '02-VT', sign: -1 },
+  TL: { label: 'Phiếu trả lại kho dự án', short: 'Trả lại kho DA', flow: 'Thi công → Kho dự án (kể cả hàng lỗi)', form: '01-VT', sign: 1 },
+  TT: { label: 'Phiếu trả kho tổng', short: 'Trả kho tổng', flow: 'Kho dự án → Kho tổng', form: '02-VT', sign: -1 },
+  XH: { label: 'Phiếu xuất hủy', short: 'Xuất hủy', flow: 'Kho dự án → Hủy', form: '02-VT', sign: -1 },
+  DK: { label: 'Phiếu tồn đầu kỳ', short: 'Tồn đầu kỳ', flow: 'Số tồn khi bắt đầu dùng app', form: '01-VT', sign: 1 },
 }
 export const FLOW_TYPES = ['NK', 'XK', 'TL', 'TT', 'XH']
 
@@ -48,12 +40,12 @@ export const ASSET_KINDS: Record<string, string> = { TS: 'Tài sản cố địn
 export const ASSET_GROUPS = ['Máy thi công', 'Dụng cụ cầm tay', 'Thiết bị đo', 'Giàn giáo, cốp pha', 'Phương tiện vận tải', 'Thiết bị văn phòng']
 export const ITEM_CATS: Record<string, string> = { CHINH: 'VT chính', PHU: 'VT phụ' }
 
-export const ASSET_TYPES: Record<string, { label: string; approval: boolean }> = {
-  NHAN: { label: 'Nhận về dự án', approval: false },
-  GIAO: { label: 'Bàn giao', approval: false },
-  THU_HOI: { label: 'Thu hồi', approval: false },
-  DIEU_CHUYEN: { label: 'Điều chuyển đi', approval: false },
-  HONG_MAT: { label: 'Báo hỏng / mất', approval: false },
+export const ASSET_TYPES: Record<string, { label: string }> = {
+  NHAN: { label: 'Nhận về dự án' },
+  GIAO: { label: 'Bàn giao' },
+  THU_HOI: { label: 'Thu hồi' },
+  DIEU_CHUYEN: { label: 'Điều chuyển đi' },
+  HONG_MAT: { label: 'Báo hỏng / mất' },
 }
 // Tình trạng chọn tay ở Sổ ("Đang dùng" chỉ có qua phiếu bàn giao)
 export const ASSET_MANUAL_STATUS = ['TRONG_KHO', 'SUA_CHUA', 'HONG', 'MAT', 'THANH_LY']

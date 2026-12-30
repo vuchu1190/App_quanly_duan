@@ -134,7 +134,7 @@ export default function AssetVoucherForm() {
   if (!t) return <Alert type="error" message="Loại phiếu không hợp lệ" />
   return (
     <div className="panel">
-      <PageHeader title={type === 'GIAO' ? (v?.no ? `Phiếu bàn giao ${v.no}` : 'Phiếu bàn giao tài sản, CCDC mới') : v?.no ? `${t.label} ${v.no}` : `Phiếu ${t.label.toLowerCase()} mới`} sub={t.approval ? 'Cần Chỉ huy trưởng duyệt' : undefined} extra={<>
+      <PageHeader title={type === 'GIAO' ? (v?.no ? `Phiếu bàn giao ${v.no}` : 'Phiếu bàn giao tài sản, CCDC mới') : v?.no ? `${t.label} ${v.no}` : `Phiếu ${t.label.toLowerCase()} mới`} extra={<>
         {v && <StatusTag status={v.status} />}
         {v && <VoucherActions rpcName="asset_action" record={v} module="asset" editing={em.editing} onDone={load} />}
       </>} />

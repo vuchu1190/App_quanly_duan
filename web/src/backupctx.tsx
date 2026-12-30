@@ -21,7 +21,7 @@ export const useBackup = () => useContext(BackupCtx)
 const MIN = 60_000
 const OFF: AutoCfg = { on: false, time: '17:00', last: 0, snooze: 0 }
 /** Đã qua giờ hẹn gần nhất mà chưa lưu. Máy tắt lúc tới giờ thì lần mở app sau nhắc bù. */
-export function isDue(c: AutoCfg, now = dayjs()): boolean {
+function isDue(c: AutoCfg, now = dayjs()): boolean {
   if (!c.on || now.valueOf() < c.snooze) return false
   const [h, m] = c.time.split(':').map(Number)
   let t = now.hour(h).minute(m).second(0).millisecond(0)

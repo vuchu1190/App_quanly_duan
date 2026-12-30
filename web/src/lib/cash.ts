@@ -8,7 +8,7 @@ import { sb, q } from './supabase'
  * v3.1: tồn quỹ trước / sau khi xóa các phiếu Đã ghi sổ.
  * Ví dụ: tồn 8.000.000, xóa phiếu thu 10.000.000 → còn −2.000.000 (quỹ được âm, chỉ cảnh báo).
  */
-export async function cashDeleteWarnings(vouchers: any[]): Promise<string[]> {
+async function cashDeleteWarnings(vouchers: any[]): Promise<string[]> {
   const posted = vouchers.filter((v) => v.status === 'posted')
   if (!posted.length) return []
   const cur = Number((await q<any[]>(sb.from('cash_balance').select('balance').eq('project_id', posted[0].project_id)))[0]?.balance ?? 0)

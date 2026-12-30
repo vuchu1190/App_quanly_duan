@@ -13,7 +13,6 @@ type Ctx = {
   session: Session | null
   profile: any
   isAdmin: boolean
-  myProjects: string[]     // dự án được làm việc
   perms: Record<string, Partial<Record<Act, boolean>>>   // dấu tích theo phân hệ
   projects: any[]          // dự án được phân quyền (Quản trị: tất cả)
   allProjects: any[]
@@ -85,7 +84,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const setYear = (y: number) => { localStorage.setItem('fiscalYear', String(y)); setYearSel(y) }
 
   return (
-    <AppCtx.Provider value={{ session, profile, isAdmin, myProjects, perms, projects, allProjects, projectId: pid, project, setProjectId, perm, reload, years, year, setYear, loading, loadErr, recovery, endRecovery: () => setRecovery(false) }}>
+    <AppCtx.Provider value={{ session, profile, isAdmin, perms, projects, allProjects, projectId: pid, project, setProjectId, perm, reload, years, year, setYear, loading, loadErr, recovery, endRecovery: () => setRecovery(false) }}>
       {children}
     </AppCtx.Provider>
   )

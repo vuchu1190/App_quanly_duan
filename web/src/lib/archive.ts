@@ -10,9 +10,9 @@ import { buildZoneTree } from './tree'
 
 export type Raw = Record<string, any[]>
 /** Kiểu cột: date 'YYYY-MM-DD' · dt giờ phút · money · qty · pct; bỏ trống = chữ */
-export type Col = { t: string; k?: 'date' | 'dt' | 'money' | 'qty' | 'pct' }
-export type ARow = { c: any[]; d?: string | null; g?: string; info?: [string, string][]; lines?: any[][]; files?: string[] }
-export type Section = { key: string; title: string; cols: Col[]; lineCols?: Col[]; rows: ARow[]; noExcelLines?: boolean }
+type Col = { t: string; k?: 'date' | 'dt' | 'money' | 'qty' | 'pct' }
+type ARow = { c: any[]; d?: string | null; g?: string; info?: [string, string][]; lines?: any[][]; files?: string[] }
+type Section = { key: string; title: string; cols: Col[]; lineCols?: Col[]; rows: ARow[]; noExcelLines?: boolean }
 export type Archive = { app: string; project: { code: string; name: string }; at: string; by: string; full: boolean; missing: string[]; summary: [string, string][]; sections: Section[] }
 
 /** Tên file trên PC của một ảnh / file đính kèm (đường dẫn trên web: <dự án>/<mã>.jpg) */

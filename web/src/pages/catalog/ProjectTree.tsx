@@ -65,7 +65,7 @@ export default function ProjectTree() {
     if (s && !s.id) focusFirst()
     if (!s) return
     if (s.type === 'project') {
-      const p = s.id ? project : { cash_limit: 5000000 }
+      const p = s.id ? project : undefined
       form.setFieldsValue({ ...p, start_date: p?.start_date ? dayjs(p.start_date) : null, end_date: p?.end_date ? dayjs(p.end_date) : null })
     } else if (s.type === 'zone') form.setFieldsValue(s.id ? zones.find((z) => z.id === s.id) : { active: true, parent_id: s.parent ?? null, sort: tree.children(s.parent ?? null).length + 1 })
     else form.setFieldsValue(s.id ? workItems.find((w) => w.id === s.id) : { active: true, unit: 'm²', design_qty: 0, sort: tree.wiOf(s.parent!).length + 1 })
@@ -171,8 +171,6 @@ export default function ProjectTree() {
                   <Form.Item name="owner_name" label="Chủ đầu tư"><Input /></Form.Item>
                   <Row gutter={8}><Col span={12}><Form.Item name="start_date" label="Ngày bắt đầu"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col>
                     <Col span={12}><Form.Item name="end_date" label="Ngày kết thúc"><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} /></Form.Item></Col></Row>
-                  <Form.Item name="cash_limit" label="Hạn mức phiếu chi (vượt thì cần Chỉ huy trưởng duyệt)" rules={[{ required: true }]}>
-                    <NumInput money style={{ width: '100%' }} addonAfter="đ" min={0} /></Form.Item>
                   {sel.id && <Form.Item name="active" label="Đang dùng" valuePropName="checked"><Switch /></Form.Item>}
                 </>}
                 {sel.type === 'zone' && <>

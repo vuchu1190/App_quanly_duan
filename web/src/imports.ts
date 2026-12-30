@@ -7,7 +7,7 @@ import { cmp } from './lib/tree'
 import { CASH_SOURCES, STOCK_TYPES } from './lib/constants'
 import { date, errs, findBy, num, txt } from './lib/importer'
 import { norm } from './lib/text'
-import type { Checked, ImportDef, Row } from './lib/importer'
+import type { ImportDef, Row } from './lib/importer'
 
 const pick = (map: Record<string, string>, v: any) => map[norm(v)]
 const dupCheck = () => { const seen = new Set<string>(); return (k: string) => { if (seen.has(k)) return true; seen.add(k); return false } }
@@ -272,7 +272,7 @@ export function useImports() {
     headers: ['Loại phiếu*', 'Ngày*', 'Người nộp / nhận*', 'Nguồn thu (phiếu thu)', 'Mã danh mục chi (phiếu chi)', 'Lý do*', 'Số tiền*', 'Mã vị trí', 'Mã hạng mục'],
     sample: [['Thu', '01/12/2026', 'BCH CT4', 'Tồn quỹ đầu kỳ', '', 'Tồn quỹ mang sang', 10000000, '', ''], ['Chi', '03/12/2026', 'Nhà sách', '', 'CPC-VPP', 'Mua sổ, bút', 850000, '', '']],
     notes: ['Mỗi dòng là một phiếu. Loại phiếu: Thu / Chi.', `Nguồn thu: ${CASH_SOURCES.join(' / ')}.`, `Mã danh mục chi: ${expenseCats.filter((c) => c.parent_id).map((c) => c.code + ' (' + c.name + ')').join(', ')}.`,
-      'Phiếu được lưu Nháp, ảnh chứng từ đính sau. Kiểm tra rồi bấm "Ghi sổ các phiếu nháp"; phiếu chi vượt hạn mức chuyển sang chờ Chỉ huy trưởng duyệt.', ZONE_NOTE],
+      'Phiếu được lưu Nháp, ảnh chứng từ đính sau. Kiểm tra rồi bấm "Ghi sổ các phiếu nháp".', ZONE_NOTE],
     check: async (rows) => rows.map((r) => {
       const type = pick({ thu: 'PT', pt: 'PT', 'phieu thu': 'PT', chi: 'PC', pc: 'PC', 'phieu chi': 'PC' }, r['Loại phiếu']), d = date(r['Ngày']), amt = num(r['Số tiền'])
       const src = CASH_SOURCES.find((s) => norm(s) === norm(r['Nguồn thu (phiếu thu)'])), cat = findBy(expenseCats, r['Mã danh mục chi (phiếu chi)'])
@@ -293,5 +293,3 @@ export function useImports() {
 
   return { items: items_, crews: crews_, zones: zones_, pos: pos_, stock: stock_, assets: assets_, cash: cash_ }
 }
-
-export type { Checked }

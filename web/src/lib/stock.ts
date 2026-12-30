@@ -37,7 +37,7 @@ async function vouchersWarnings(vouchers: any[], times: 1 | -1, itemLabel: (id: 
   return out
 }
 export const stockPostWarnings = (drafts: any[], itemLabel: (id: string) => string) => vouchersWarnings(drafts.filter((v) => v.status === 'draft'), 1, itemLabel)
-export const stockDeleteWarnings = (vouchers: any[], itemLabel: (id: string) => string) => vouchersWarnings(vouchers.filter((v) => v.status === 'posted'), -1, itemLabel)
+const stockDeleteWarnings = (vouchers: any[], itemLabel: (id: string) => string) => vouchersWarnings(vouchers.filter((v) => v.status === 'posted'), -1, itemLabel)
 
 /** Phiếu nhập khác đã ghi cùng số phiếu xuất Tổng kho (có thể nhập trùng một chuyến hàng) */
 export async function sameCentralNo(projectId: string, no: string, exceptId?: string): Promise<string[]> {

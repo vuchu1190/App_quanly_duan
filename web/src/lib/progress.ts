@@ -7,7 +7,7 @@ import { lineSupply, supplyPct } from './po'
 
 // Màu tiến độ: xanh = 100%, vàng = 1 đến 99%, đỏ = 0%, xám = chưa có số liệu.
 // Ba màu này chỉ dùng cho trạng thái tiến độ.
-export const PCOLOR = { done: '#52c41a', doing: '#faad14', none: '#ff4d4f', na: '#bfbfbf' }
+const PCOLOR = { done: '#52c41a', doing: '#faad14', none: '#ff4d4f', na: '#bfbfbf' }
 export function pctColor(p: number | null | undefined) {
   if (p === null || p === undefined || isNaN(p)) return PCOLOR.na
   if (p >= 100) return PCOLOR.done
@@ -26,7 +26,7 @@ export type ZoneProg = {
 // % thi công của một nhóm hạng mục: hạng mục chưa cập nhật tính 0%.
 // Chỉ cộng hạng mục đơn vị m² (ngạch cửa tính md… không trộn vào); nhóm không có m² thì cộng tất cả.
 // Trọng số theo KL thiết kế; không hạng mục nào có KL thiết kế thì lấy trung bình cộng.
-export function zoneBuildPct(wis: any[], latest: Record<string, any>): number | null {
+function zoneBuildPct(wis: any[], latest: Record<string, any>): number | null {
   if (!wis.length) return null
   const m2 = wis.filter((x) => isM2(x.unit))
   const use = m2.length ? m2 : wis

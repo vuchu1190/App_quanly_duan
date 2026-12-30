@@ -41,7 +41,6 @@ export default function StockForm() {
   const [busy, setBusy] = useState(false)
   const dkey = draftKey(session?.user.id, projectId, 'stock:' + type)      // phiếu mới đang nhập dở (v3.5)
   const em = useEditMode({ isNew, onExit: () => { if (isNew) clearDraft(dkey); nav(back || '/stock?type=' + type) } })
-  const setDirty = (_?: boolean) => em.setDirty()
   const restored = useDraft({ keyName: dkey, isNew, dirty: em.dirty, form, lines, setLines, onRestore: () => em.setDirty() })
   const recCrew = useRecent('crew'), recItem = useRecent('item'), recWi = useRecent('wi')
   // Ghi (F3) theo trạng thái chọn: Ghi sổ (mặc định với phiếu mới) hoặc Nháp. Phiếu mới bằng F4 kế thừa từ phiếu đang xem (?st=draft).
@@ -90,7 +89,7 @@ export default function StockForm() {
   const fillFromPo = (po: string, pl = poLines) => {
     const rows = pl.filter((l) => l.po_id === po && remaining(l) > 0).sort((a, b) => a.sort - b.sort)
       .map((l) => ({ ...blank(), item_id: l.item_id, po_line_id: l.id, zone_id: l.zone_id, work_item_id: l.work_item_id, qty: remaining(l) }))
-    setLines(rows.length ? rows : [blank()]); setDirty(true)
+    setLines(rows.length ? rows : [blank()]); em.setDirty()
     if (!rows.length) message.info('PO không còn dòng nào thiếu')
   }
 
@@ -127,7 +126,7 @@ export default function StockForm() {
   const editable = em.editing && canEditPerm
   // Nạp lại trước khi sửa: thấy đúng nội dung mới nhất nếu người khác vừa sửa (v3.4)
   const startEdit = () => once(async () => { try { const x = await load(); if (!x || x.status === 'cancelled') return; setPostMode(x.status === 'posted'); em.startEdit() } catch (e: any) { message.error(e.message) } })
-  const setLine = (key: string, patch: any) => { setDirty(true); setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l))) }
+  const setLine = (key: string, patch: any) => { em.setDirty(); setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l))) }
   const plById = useMemo(() => new Map(poLines.map((l) => [l.id, l])), [poLines])
   const plLabel = (l: any) => `${tree.codePath(l.zone_id)} · ${wiById(l.work_item_id)?.code ?? ''} · ${itemById(l.item_id)?.code ?? ''} (PO ${l.po_no}, còn ${fmtQty(remaining(l))})`
 
@@ -204,7 +203,7 @@ export default function StockForm() {
   const canDelete = !!v?.id && ['draft', 'posted', 'cancelled'].includes(v.status) && (perm('stock', 'delete') || (type === 'DK' && canEditPerm) || (v.status === 'draft' && v.created_by === session?.user.id))
   // F4: phiếu mới cùng loại, kế thừa trạng thái của phiếu đang xem (Nháp → Nháp, còn lại → Ghi sổ)
   const createNext = () => nav(`/stock/new?type=${type}&st=${(v ? v.status === 'draft' : !postMode) ? 'draft' : 'post'}`)
-  const addLine = () => { setDirty(true); setLines((ls) => [...ls, type === 'NK' ? blank() : blank(ls[ls.length - 1])]) }
+  const addLine = () => { em.setDirty(); setLines((ls) => [...ls, type === 'NK' ? blank() : blank(ls[ls.length - 1])]) }
 
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0), 0)
   const dis = !editable
@@ -232,13 +231,13 @@ export default function StockForm() {
     type === 'NK' && { title: 'Vị trí · Hạng mục', mOrder: 3, render: (_: any, l: any) => l.zone_id && `${tree.path(l.zone_id)} · ${wiById(l.work_item_id)?.name ?? ''}` },
     { title: 'Ghi chú (số tấm, lô / màu vân)', render: (_: any, l: any) => <Input value={l.note} disabled={dis} onChange={(e) => setLine(l.key, { note: e.target.value })} style={{ minWidth: 140 }} /> },
     { title: '', key: 'warn', mOrder: 90, render: (_: any, l: any) => { const w = warn(l); return w && <Tag color="gold">{w}</Tag> } },
-    { title: '', key: 'del', render: (_: any, l: any) => !dis && <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => { setDirty(true); setLines((ls) => ls.filter((x) => x.key !== l.key)) }} /> },
+    { title: '', key: 'del', render: (_: any, l: any) => !dis && <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => { em.setDirty(); setLines((ls) => ls.filter((x) => x.key !== l.key)) }} /> },
   ].filter(Boolean)
 
   if (!t) return <Alert type="error" message="Loại phiếu không hợp lệ" />
   return (
     <div className="panel">
-      <PageHeader title={v?.no ? `${t.label} ${v.no}` : v ? `${t.label} (Nháp – chưa có số)` : t.label + ' mới'} sub={`${t.flow}${t.approval ? ' · cần Chỉ huy trưởng duyệt' : ''}`} extra={<>
+      <PageHeader title={v?.no ? `${t.label} ${v.no}` : v ? `${t.label} (Nháp – chưa có số)` : t.label + ' mới'} sub={t.flow} extra={<>
         {v && <StatusTag status={v.status} />}
         {v && !em.editing && v.type === 'XK' && v.status === 'posted' && canEditPerm && <Button icon={<RollbackOutlined />} onClick={() => nav(`/stock/new?type=TL&from=${v.id}`)} title="Lập phiếu trả lại kho, điền sẵn tổ đội, vật tư, hạng mục">Trả lại</Button>}
         {v && !em.editing && v.type !== 'DK' && canEditPerm && <CopyButton onClick={() => nav(`/stock/new?type=${v.type}&copy=${v.id}`)} />}
@@ -250,7 +249,7 @@ export default function StockForm() {
       {v?.no_history?.length > 0 && <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 12 }}>Số cũ (trước khi đánh lại số): {v.no_history.join(', ')}</Typography.Text>}
       {type === 'XH' && editable && <Alert type="info" showIcon style={{ marginBottom: 12 }} message="Chỉ hủy hàng đang ở kho dự án. Hàng lỗi ở khu thi công: lập phiếu Trả lại kho dự án trước, rồi mới xuất hủy." />}
       <div className="voucher-form" onKeyDownCapture={enterToNext((box) => { if (!dis) { addLine(); focusLastRow(box) } })}>
-      <Form form={form} layout="vertical" disabled={dis} onValuesChange={() => setDirty(true)}>
+      <Form form={form} layout="vertical" disabled={dis} onValuesChange={em.setDirty}>
         <Row gutter={12}>
           <Col xs={12} md={4}><Form.Item name="date" label="Ngày" rules={[{ required: true }]}><DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} disabledDate={outsideYear(v ? dayjs(v.date).year() : year)} /></Form.Item></Col>
           {type === 'NK' && <Col xs={24} md={8}><Form.Item name="po_id" label="PO (không bắt buộc)">

@@ -15,7 +15,7 @@ import { useRecent } from './lib/recent'
 import { sb, q } from './lib/supabase'
 
 /** Mã gợi ý từ tên: "Tổ anh Hùng" → TAH; đã có thì TAH2. whole: lấy cả chữ (đơn vị tính "cuộn" → cuon) */
-export function suggestCode(name: string, used: string[], prefix = '', whole = false) {
+function suggestCode(name: string, used: string[], prefix = '', whole = false) {
   const words = norm(name).split(/[^a-z0-9]+/).filter(Boolean)
   const base = whole ? words.join('') : prefix + (words.length > 1 ? words.map((w) => (/^\d+$/.test(w) ? w : w[0])).join('') : words[0] ?? '').toUpperCase()
   if (!words.length) return ''
@@ -69,7 +69,7 @@ function QuickModal({ title, dirty, onSave, onClose, children }: { title: string
 }
 
 /** Tạo nhanh: đơn vị tính, tổ đội, lý do hủy, danh mục chi phí, kho (cùng định nghĩa cột với màn Danh mục khác) */
-export function QuickCatalogModal({ kind, name = '', onClose }: { kind: string; name?: string; onClose: (saved?: any) => void }) {
+function QuickCatalogModal({ kind, name = '', onClose }: { kind: string; name?: string; onClose: (saved?: any) => void }) {
   const def = SMALL_CATALOGS.find((c) => c.key === kind)!
   const lk: any = useLookups()
   const { message } = AntApp.useApp()

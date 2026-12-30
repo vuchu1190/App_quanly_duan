@@ -55,7 +55,7 @@ export default function StockList() {
   if (!projectId) return <NoProject />
   return (
     <div className="panel">
-      <PageHeader title={t ? t.label : 'Tất cả phiếu kho'} sub={t ? t.flow + (t.approval ? ' · cần Chỉ huy trưởng duyệt' : ' · ghi sổ ngay') : 'Mọi luân chuyển đều qua Kho dự án, 5 luồng'} extra={<>
+      <PageHeader title={t ? t.label : 'Tất cả phiếu kho'} sub={t ? t.flow + ' · ghi sổ ngay' : 'Mọi luân chuyển đều qua Kho dự án, 5 luồng'} extra={<>
         {perm('stock', 'edit') && !t && <Dropdown menu={{ items: addTypes.map((k) => ({ key: k, label: STOCK_TYPES[k].label })), onClick: (e) => nav('/stock/new?type=' + e.key) }}>
             <Button icon={<PlusOutlined />}>Tạo phiếu loại…</Button></Dropdown>}
         {perm('stock', 'edit') && <ImportButton def={imp.stock} onDone={() => setTick((x) => x + 1)} />}

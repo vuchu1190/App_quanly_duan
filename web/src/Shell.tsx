@@ -66,7 +66,7 @@ function LoadFailed({ err, onRetry }: { err: string; onRetry: () => Promise<void
 }
 
 // Đổi dự án khi đang mở một phiếu: về danh sách của phiếu đó; đang ở phiếu mới thì ở lại (bỏ các tham số của dự án cũ)
-export function pathAfterSwitch(path: string, search: string): string | null {
+function pathAfterSwitch(path: string, search: string): string | null {
   const m = path.match(/^(\/(?:po|stock|cash|assets\/card|assets\/vouchers))\/([^/]+)$/)
   if (!m) return null
   if (m[2] !== 'new') return m[1] === '/assets/card' ? '/assets' : m[1]

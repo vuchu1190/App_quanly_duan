@@ -26,9 +26,9 @@ export default function Dashboard() {
   const m0 = dayjs().startOf('month').format('YYYY-MM-DD'), pm0 = dayjs().subtract(1, 'month').startOf('month').format('YYYY-MM-DD')
   const load = useLoad(projectId && (() => Promise.all([
     fetchAll(() => sb.from('stock_moves').select('line_id, type, qty, item_id, date').eq('project_id', projectId).in('type', ['NK', 'XH']).gte('date', pm0).order('line_id')),
-    q(sb.from('stock_vouchers').select('id, no, type, status, created_by, date').eq('project_id', projectId).in('status', ['draft', 'pending'])),
-    q(sb.from('asset_vouchers').select('id, no, type, status, created_by, date').eq('project_id', projectId).in('status', ['draft', 'pending'])),
-    seeCash ? q(sb.from('cash_vouchers').select('id, no, type, status, created_by, date').eq('project_id', projectId).in('status', ['draft', 'pending'])) : Promise.resolve([]),
+    q(sb.from('stock_vouchers').select('id, no, type, status, created_by, date').eq('project_id', projectId).eq('status', 'draft')),
+    q(sb.from('asset_vouchers').select('id, no, type, status, created_by, date').eq('project_id', projectId).eq('status', 'draft')),
+    seeCash ? q(sb.from('cash_vouchers').select('id, no, type, status, created_by, date').eq('project_id', projectId).eq('status', 'draft')) : Promise.resolve([]),
     q(sb.from('assets').select('status, original_value').eq('project_id', projectId).neq('status', 'THANH_LY')),
     seeCash ? q(sb.from('cash_balance').select('balance').eq('project_id', projectId)) : Promise.resolve([]),
   ])), [projectId], setRaw)
